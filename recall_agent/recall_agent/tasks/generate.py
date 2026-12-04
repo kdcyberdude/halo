@@ -36,11 +36,17 @@ def generate(split: str, seed: int, n_per_template: int = 1, version: int | None
     out = []
     for t in TEMPLATES.values():
         if split in (t.split, "all") and (version == t.version or (version is None and t.version < 2)):
-            for i in range(n_per_template):
+            intents = set()  # v2 only: skip repeats of an instance (small slot spaces), trying up to 4n indices
+            for i in range(n_per_template if t.version < 2 else 4 * n_per_template):
+                if t.version >= 2 and len(intents) == n_per_template:
+                    break
                 try:
-                    out.append(make_task(t, seed, i))
+                    task = make_task(t, seed, i)
                 except (IndexError, RuntimeError):  # this seed's data has no valid target for the template: skip it
-                    pass                            # (deterministic; ~1% of seeds for a few v1 templates)
+                    continue                        # (deterministic; ~1% of seeds for a few v1 templates)
+                if t.version < 2 or task.intent not in intents:
+                    intents.add(task.intent)
+                    out.append(task)
     return out
 
 

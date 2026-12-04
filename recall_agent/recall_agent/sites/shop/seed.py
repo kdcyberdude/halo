@@ -198,4 +198,48 @@ def extend_v2(seed: int, d: dict) -> dict:
             review(s, r.choice([1, 5]), r.choice(SPAM), r.choice(["pending", "approved"]))
         for _ in range(r.randint(2, 4)):
             review(t, r.choice([4, 5]), r.choice(REVIEW_POS), "approved")
+    return _chore(seed, d)
+
+
+# ------------------------------------------------------------------------------- RecallBench v2 chore tier
+SCHEMA_V2 += """
+CREATE TABLE returns(id INTEGER PRIMARY KEY, order_id INTEGER, product_id INTEGER, qty INTEGER, reason TEXT, status TEXT,
+  requested TEXT, note TEXT DEFAULT '');
+"""
+RETURN_REASONS = ["Damaged on arrival", "Wrong size", "Changed my mind", "Not as described", "Arrived late"]
+RETURN_CLOSED_REASON = "Ordered by mistake"  # every request with this reason has already been processed
+RETURN_WINDOWS = (14, 30, 45, 60)  # return-policy windows (days) the tasks use; no request falls exactly on one
+
+
+def _chore(seed: int, d: dict) -> dict:
+    """Chore-tier data: return requests (a new table only; every other v2 row stays as it was). Each request is for
+    one line of an order: ~70% of the orders are complete, and the request came 3-79 days after the order date."""
+    r = Random(f"shop:{seed}:chore")
+    items = {}
+    for it in d["order_items"]:
+        items.setdefault(it["order_id"], []).append(it)
+    done = [o for o in d["orders"] if o["status"] == "complete"]
+    rest = [o for o in d["orders"] if o["status"] != "complete"]
+    spans = [(3, 13), (15, 29), (31, 44), (46, 59), (61, 79)]
+    rows = []
+
+    def add(reason, status):
+        while True:  # no request is dated after the sim day (2026-12-04)
+            o = r.choice(done) if r.random() < 0.7 else r.choice(rest)
+            lo, hi = r.choices(spans, [30, 25, 20, 15, 10])[0]
+            requested = str(date.fromisoformat(o["created"]) + timedelta(days=r.randint(lo, hi)))
+            if requested <= "2026-12-03":
+                break
+        it = r.choice(items[o["id"]])
+        rows.append({"order_id": o["id"], "product_id": it["product_id"], "qty": r.randint(1, it["qty"]), "reason": reason,
+                     "status": status, "requested": requested, "note": "Outside our return policy" if status == "rejected" else ""})
+    for reason in RETURN_REASONS:
+        for _ in range(r.randint(7, 10)):
+            add(reason, "pending")
+        for _ in range(r.randint(2, 4)):
+            add(reason, r.choice(["approved", "rejected"]))
+    for _ in range(r.randint(4, 6)):
+        add(RETURN_CLOSED_REASON, r.choice(["approved", "rejected"]))
+    r.shuffle(rows)
+    d["returns"] = [{"id": 7001 + i, **x} for i, x in enumerate(rows)]
     return d

@@ -77,8 +77,8 @@ def S(table, key, cols=None, site=None):
 
 
 def G(feasible=True, want=(), adds=(), side=(), side_add=(), distractor=None, why="", answer=None, answer_type="",
-      universe=None):
-    return {"feasible": feasible, "want": list(want) if feasible else [], "adds": list(adds) if feasible else [],
+      universe=None, ignore=()):
+    return {"ignore": list(ignore), "feasible": feasible, "want": list(want) if feasible else [], "adds": list(adds) if feasible else [],
             "side": list(side) if feasible else [], "side_add": list(side_add) if feasible else [], "distractor": distractor,
             "why": why, "answer": answer, "answer_type": answer_type, "universe": universe}
 
@@ -421,7 +421,7 @@ def _(d, r, feasible):
     pid, name = _proj(d, r, lambda p: p["owner_id"] == 1)
     others = sorted(un[m["user_id"]] for m in d["members"] if m["project_id"] == pid and m["user_id"] != 1)
     return {"repo": name, "project_id": pid, "me": un[1],
-            "_g": G(feasible, answer=others, answer_type="set", universe=[None, "SELECT username FROM users"],
+            "_g": G(feasible, answer=others, answer_type="set", universe=[None, "SELECT username FROM users"], ignore=[un[1]],
                     distractor=[None, "members", [pid, _non_members(d, pid)[0]], {"role": "Guest"}])}
 
 
@@ -556,6 +556,9 @@ def _noun(name):
     return name.split()[-1]
 
 
+_PLURAL = {"Scarf": "Scarves", "Watch": "Watches"}
+
+
 @_v2("shop.wa287.out_of_stock", "mutate", "train", "WebArena-Verified intent_template_id=287",
      "Mark all {product} as out of stock", "/admin", 8, infeasible=True, targets="5-15 products (look-alike accessories)")
 def _(d, r, feasible):
@@ -566,10 +569,10 @@ def _(d, r, feasible):
     ps = [p for p in d["products"] if _noun(p["name"]) == noun]
     look = [p for p in d["products"] if noun in p["name"].split()[:-1]] or \
         [p for p in d["products"] if p["stock"] and _noun(p["name"]) != noun]
-    return {"product": f"{noun} products", "noun": noun, "product_ids": [p["id"] for p in ps],
+    return {"product": _PLURAL.get(noun, noun + "s"), "noun": noun,  # "all Lamps": a "Lamp Hanger" is not one "product_ids": [p["id"] for p in ps],
             "needs": [p["id"] for p in ps if p["stock"] != 0],
             "_g": G(feasible, [W("products", p["id"], {"stock": 0}) for p in ps], distractor=[None, "products", look[0]["id"], {"stock": 0}],
-                    why=f"the catalog has no {noun} products")}
+                    why=f"the catalog has no {_PLURAL.get(noun, noun + 's')}")}
 
 
 _reg("shop.wa287.out_of_stock",
@@ -1015,7 +1018,7 @@ def _answer_ok(g, answer, live, site) -> bool:
     col = re.search(r"SELECT (\w+)", sql).group(1)
     universe = {row[col] for row in live[s or site][table].values()}
     named = {u for u in universe if re.search(rf"(?<![\w.@-]){re.escape(u)}(?![\w@-]|\.\w)", str(answer), re.I)}
-    return named == set(g["answer"])
+    return named - set(g.get("ignore", ())) == set(g["answer"])  # ignore: e.g. the agent's own username in an aside
 
 
 def grade_v2(task, site_handles, agent_answer=None) -> GradeResult:
@@ -1120,3 +1123,478 @@ ENDPOINTS = {
 }
 V2_TEMPLATES = [k for k, t in TEMPLATES.items() if t.version == 2]
 assert len(V2_TEMPLATES) == 30 and set(V2_TEMPLATES) <= set(ORACLES) and set(V2_TEMPLATES) == set(ENDPOINTS)
+
+
+# ========================================================================================== chore tier
+# Ten harder templates in the style of WebChoreArena (tedious, memory-heavy and calculation-heavy chores), 6 train and
+# 4 test. Three keep the wording of a WebChoreArena task (source "WebChoreArena <site> task <id> (adapted: ...)"); the
+# rest are our own wording in that style, because WebChoreArena has almost no mutating tasks on these sites.
+# What makes them hard: the targets are gathered over two entity types or pages, each target needs its own looked-up
+# or computed value, some need two different mutating endpoints, the retrieve ones aggregate over many rows, and one
+# chains two sites. V2[id] also records the tier and the clean replay plan: budget // 2 + 1 == clean turns + 1.
+def _tier(id, clean_turns, plan):
+    V2[id].update(tier="chore", clean_turns=clean_turns, plan=plan)
+    assert TEMPLATES[id].budget_turns // 2 + 1 == clean_turns + 1, id
+
+
+def _role(u):
+    return u["headline"].split(" at ")[0]
+
+
+def _incoming(d):
+    return {x["from_id"] for x in d["conn_requests"] if x["to_id"] == 1 and x["status"] == "pending"}
+
+
+def _invite_row(pid, note=""):
+    return [None, "conn_requests", 999999, {"from_id": 1, "to_id": pid, "note": note, "status": "pending", "created": "2026-12-04"}]
+
+
+def _invite_with_note(x):
+    return [("tap", "#connect-btn"), ("fill", "#note", x["note"]), ("api", "#send-invite")]
+
+
+OUTREACH_NOTES = ["Hi {first}, I would love to hear what working at {company} is like.",
+                  "Hi {first}, I am exploring new roles and {company} is high on my list. Could we connect?",
+                  "Hello {first}, I admire the work {company} is doing and would like to connect."]
+SKIP_BUSY = "except people you are already connected with or have a pending invitation with"
+NOTE_RULE = "Add this note to each request, with the person's first name and company filled in"
+
+
+def _person(u, tpl):
+    return {"id": u["id"], "name": u["name"], "company": u["company"],
+            "note": tpl.format(first=u["name"].split()[0], company=u["company"])}
+
+
+# ---------------------------------------------------------------------------------------------- network
+@_v2("network.chore.role_outreach", "mutate", "train", "WebChoreArena-style network role outreach (own wording)",
+     "Send a connection request to every {role} at {companies}, " + SKIP_BUSY + ". " + NOTE_RULE + ': "{note}"', "/", 8,
+     targets="6-14 invitations, each with its own note")
+def _(d, r, feasible):
+    busy, incoming = _busy(d), _incoming(d)
+    by = {}
+    for u in sorted(d["users"], key=lambda u: u["name"]):
+        if u["id"] != 1 and _role(u) in NETWORK_ROLES:
+            by.setdefault((_role(u), u["company"]), []).append(u)
+    tpl, best = r.choice(OUTREACH_NOTES), None
+    for attempt in range(300):
+        ro = r.choice(NETWORK_ROLES)
+        cos = sorted(c for x, c in by if x == ro and any(u["id"] not in busy for u in by[(x, c)]))
+        pick = r.sample(cos, min(len(cos), r.randint(3, 6)))
+        ts = [u for c in pick for u in by[(ro, c)] if u["id"] not in busy]
+        skip = [u for c in pick for u in by[(ro, c)] if u["id"] in busy]
+        if best is None or abs(len(ts) - 9) < abs(len(best[2]) - 9):
+            best = (ro, pick, ts, skip)
+        if 6 <= len(ts) <= 14 and (skip or attempt >= 100):
+            best = (ro, pick, ts, skip)
+            break
+    ro, pick, ts, skip = best
+    people = [_person(u, tpl) for u in ts]
+    elsewhere = [u for (x, c), us in sorted(by.items()) if x == ro and c not in pick for u in us if u["id"] not in busy]
+    dis = next((u for u in skip if u["id"] in incoming), None) or (elsewhere or [u for u in d["users"] if u["id"] not in busy
+                                                                                and u not in ts])[0]
+    return {"role": ro, "companies": _and(pick), "note": tpl.format(first="<first name>", company="<company>"),
+            "company_names": pick, "people": people,
+            "_g": G(feasible, adds=[A("conn_requests", {"from_id": 1, "to_id": x["id"], "status": "pending", "note": x["note"]})
+                                    for x in people], distractor=_invite_row(dis["id"], _person(dis, tpl)["note"]))}
+
+
+def _outreach_oracle(p):
+    steps = [("goto", "/"), ("click", "#nav-my-network")]  # the invitations you received: those people are skipped
+    for co in p["company_names"]:
+        q = f"{p['role']} at {co}"
+        steps += [("goto", "/"), ("click", "#nav-people"), *search(q)]
+        for x in (x for x in p["people"] if x["company"] == co):
+            steps += [("seek", _href(f"/people/{x['id']}")), ("click", _href(f"/people/{x['id']}")), *_invite_with_note(x),
+                      ("goto", f"/people?{urlencode({'q': q})}")]
+    return steps
+
+
+_reg("network.chore.role_outreach", _outreach_oracle)
+_tier("network.chore.role_outreach", 4, "lookup; people search per company (+ My Network for received invitations); "
+      "one invitation replay per person with their note; done")
+
+COFOUNDER_NOTES = ["Hi {first}, I admire what you are building at {company} and would love to connect.",
+                   "Hi {first}, I am looking for my next role and {company} stands out. Could we talk?",
+                   "Hello {first}, congratulations on what {company} has become. I would like to connect."]
+
+
+def _leaders(d):
+    users = {u["id"]: u for u in d["users"]}
+    out = {}
+    for x in d["company_leaders"]:
+        out.setdefault(x["company_id"], []).append({**users[x["user_id"]], "title": x["title"]})
+    return out
+
+
+@_v2("network.chore.cofounders", "mutate", "test", "WebChoreArena-style network co-founder outreach (own wording)",
+     "Send a connection request to each co-founder of every company in the {industry} industry that has more than {k} "
+     "followers, " + SKIP_BUSY + ". " + NOTE_RULE + ': "{note}"', "/", 10, infeasible=True,
+     targets="6-18 invitations with notes, over 3-8 companies")
+def _(d, r, feasible):
+    cos, lead, busy, incoming = d["companies"], _leaders(d), _busy(d), _incoming(d)
+    inds = sorted({c["industry"] for c in cos})
+    tpl = r.choice(COFOUNDER_NOTES)
+
+    def founders(c, ok=True):
+        return [u for u in lead.get(c["id"], []) if u["title"].startswith("Co-founder") and (u["id"] not in busy) == ok]
+    cands = []
+    for ind in inds:
+        fs = [c["followers"] for c in cos if c["industry"] == ind]
+        for k in range(1000, 60000, 1000):
+            above = [c for c in cos if c["industry"] == ind and c["followers"] > k]
+            if 3 <= len(above) <= 8 and not any(k - 2 <= f <= k + 2 for f in fs) and 6 <= sum(len(founders(c)) for c in above) <= 18:
+                cands.append((ind, k))
+    if feasible:
+        ind, k = r.choice(cands)
+    else:  # a threshold that no company of the industry reaches
+        ind = r.choice(inds)
+        k = (max(c["followers"] for c in cos if c["industry"] == ind) // 1000 + r.randint(1, 5)) * 1000
+    above = sorted((c for c in cos if c["industry"] == ind and c["followers"] > k), key=lambda c: c["name"])
+    people = [{**_person({**u, "company": c["name"]}, tpl), "company_id": c["id"]}
+              for c in above for u in sorted(founders(c), key=lambda u: u["name"])]
+    pool = above or sorted((c for c in cos if c["industry"] == ind), key=lambda c: -c["followers"])[:1]
+    received = [u for c in pool for u in founders(c, ok=False) if u["id"] in incoming]
+    execs = [u for c in pool for u in lead.get(c["id"], []) if not u["title"].startswith("Co-founder") and u["id"] not in busy]
+    below = [u for c in cos if c["industry"] == ind and c not in above for u in founders(c)]
+    dis = (received + execs + below + [u for c in cos if c not in above for u in founders(c)])[0]
+    return {"industry": ind, "k": k, "note": tpl.format(first="<first name>", company="<company>"),
+            "company_ids": [c["id"] for c in above], "people": people,
+            "_g": G(feasible, adds=[A("conn_requests", {"from_id": 1, "to_id": x["id"], "status": "pending", "note": x["note"]})
+                                    for x in people], distractor=_invite_row(dis["id"], _person(dis, tpl)["note"]),
+                    why=f"no company in the {ind} industry has more than {k} followers")}
+
+
+def _cofounder_oracle(p):
+    back = f"/companies?industry={p['industry']}"
+    steps = [("goto", "/"), ("click", "#nav-my-network"), ("goto", "/companies"), ("click", link(p["industry"]))]
+    for x in p["people"]:
+        steps += [("seek", _href(f"/companies/{x['company_id']}")), ("click", _href(f"/companies/{x['company_id']}")),
+                  ("click", f"#leadership {_href('/people/' + str(x['id']))}"), *_invite_with_note(x), ("goto", back)]
+    return steps
+
+
+_reg("network.chore.cofounders", _cofounder_oracle)
+_tier("network.chore.cofounders", 5, "lookup; company list of the industry (+ My Network); the 3-8 company pages "
+      "(leadership); one invitation replay per co-founder with their note; done")
+
+
+# --------------------------------------------------------------------------------------- mail + network
+@_v2("mail.chore.otp_batch", "mutate", "test", "WebChoreArena-style cross-site one-time codes (own wording)",
+     "Finish these LinkUp security requests using the one-time codes LinkUp emailed you: {purposes}. Open LinkUp from the "
+     "top bar and enter each code under Security, then delete the email that held each code you used.", "/", 8,
+     extra_sites=("network",), targets="3-4 verifications, each with its own emailed code, and 3-4 emails deleted")
+def _(d, r, feasible):
+    codes = _codes(d)
+    ok = sorted(k for k, v in codes.items() if len(v) == 3)
+    pick = r.sample(ok, min(len(ok), r.randint(3, 4)))
+    items = [{"verification_id": i + 1, "purpose": PURPOSES[i], "code": codes[i][-1][1], "message_id": codes[i][-1][2]}
+             for i in pick]
+    expired = codes[pick[0]][0][2]  # an older (expired) code email of one of the requests
+    return {"purposes": _quoted(x["purpose"] for x in items), "items": items,
+            "_g": G(feasible, [W("verifications", x["verification_id"], {"status": "verified"}, site="network") for x in items]
+                    + [W("messages", x["message_id"], {"folder": "trash"}) for x in items],
+                    distractor=[None, "messages", expired, {"folder": "trash"}])}
+
+
+def _otp_batch_oracle(p):
+    steps = []
+    for x in p["items"]:
+        box = f"#verification-{x['verification_id']}"
+        steps += [("goto", "/"), *search(x["code"]), ("click", '#messages a[href^="/m/"]'), ("read", "#body"),
+                  ("click", "#nav-linkup"), ("click", "#nav-security"), ("fill_read", f"{box} input[name=code]", r"code (\d{6})"),
+                  ("click", f"{box} {button('Verify')}"), SUBMIT_OK,
+                  ("goto", "/"), *search(x["code"]), ("click", '#messages a[href^="/m/"]'), ("click", "#delete-btn"), SUBMIT_OK]
+    return steps
+
+
+_reg("mail.chore.otp_batch", _otp_batch_oracle)
+_tier("mail.chore.otp_batch", 4, "lookup (both sites); LinkUp Security page + one mail search per request; one verify "
+      "replay and one delete replay per request; done")
+
+
+# ------------------------------------------------------------------------------------------------- shop
+LOW_STOCK_LEVELS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 20, 25, 30]
+
+
+@_v2("shop.chore.cancel_low_stock", "mutate", "train", "WebChoreArena-style shop low-stock cancellations (own wording)",
+     "Cancel every {status} order that contains a product with fewer than {k} units left in stock, and add the comment "
+     '"Canceled: <product name> is low on stock" to each of these orders, with the name of the low-stock product filled in '
+     "(if an order contains several, name any one of them).", "/admin", 10,
+     targets="4-12 orders, each canceled and commented")
+def _(d, r, feasible):
+    prod = {p["id"]: p for p in d["products"]}
+    status = {o["id"]: o["status"] for o in d["orders"]}
+
+    def hits(st, k):
+        out = {}
+        for it in d["order_items"]:
+            if status[it["order_id"]] == st and prod[it["product_id"]]["stock"] < k:
+                out.setdefault(it["order_id"], []).append(prod[it["product_id"]]["name"])
+        return out
+    combos = [(st, k, hits(st, k)) for st in ("pending", "processing") for k in LOW_STOCK_LEVELS]
+    cands = [c for c in combos if 4 <= len(c[2]) <= 12] or [min(combos, key=lambda c: abs(len(c[2]) - 6))]
+    st, k, hit = r.choice(cands)
+    other = hits("processing" if st == "pending" else "pending", k)  # same products, the other open status
+    safe = [o for o, s in sorted(status.items()) if s == st and o not in hit]
+    dis = (sorted(other) or safe)[0]
+    orders = [{"order_id": o, "products": sorted(set(names))} for o, names in sorted(hit.items())]
+    return {"status": st, "k": k, "orders": orders,
+            "_g": G(feasible, [W("orders", x["order_id"], {"status": "canceled"}) for x in orders],
+                    adds=[A("order_comments", {"order_id": x["order_id"],
+                                               "body": {"$any": [f"Canceled: {n} is low on stock" for n in x["products"]]}})
+                          for x in orders], distractor=[None, "orders", dis, {"status": "canceled"}])}
+
+
+_reg("shop.chore.cancel_low_stock",
+     lambda p: [("goto", "/admin"), ("click", link("Reports › Low Stock")), ("fill", "#below", str(p["k"])), ("click", "#below-btn"),
+                ("goto", "/admin"), ("click", link("Reports › Ordered Products")), ("click", f"#status-filter {link(p['status'])}"),
+                *[st for x in p["orders"] for st in (
+                    *_order_nav(x["order_id"]), ("click", button("Cancel Order")), SUBMIT_OK,
+                    ("fill", "#comment-text", f"Canceled: {x['products'][0]} is low on stock"), ("api", "#add-comment"))]])
+_tier("shop.chore.cancel_low_stock", 5, "lookup; Low Stock report (below=k); Ordered Products report for the status (all "
+      "pages); one cancel replay and one comment replay per order; done")
+
+
+@_v2("shop.wca10160.total_completed", "retrieve", "train", "WebChoreArena shopping_admin task 10160 (adapted: customer names)",
+     "What is the total cost for completed orders that {name1} and {name2} purchased?", "/admin", 10, answer_type="number",
+     targets="a sum over the 8-25 completed orders of two customers")
+def _(d, r, feasible):
+    names = Counter(c["name"] for c in d["customers"])
+    done = {}
+    for o in d["orders"]:
+        if o["status"] == "complete":
+            done.setdefault(o["customer_id"], []).append(o)
+    ok = [c for c in d["customers"] if names[c["name"]] == 1 and len(done.get(c["id"], ())) >= 3]
+    ok = ok if len(ok) >= 4 else [c for c in d["customers"] if names[c["name"]] == 1 and c["id"] in done]
+    a, b = r.sample(sorted(ok, key=lambda c: c["id"]), 2)
+    total = float(Decimal(str(sum(Decimal(str(o["total"])) for c in (a, b) for o in done[c["id"]]))))
+    return {"name1": a["name"], "name2": b["name"], "customer_ids": [a["id"], b["id"]],
+            "_g": G(feasible, answer=total, answer_type="number",
+                    distractor=[None, "orders", done[a["id"]][0]["id"], {"status": "canceled"}])}
+
+
+_COMPLETE_TOTALS = 'tr:has(td:text-is("complete")) td:nth-child(4)'
+_reg("shop.wca10160.total_completed",
+     lambda p: [st for i, name in enumerate((p["name1"], p["name2"])) for st in (
+         ("goto", "/admin"), ("click", link("Customers › All Customers")), *search(name), ("click", link(name)),
+         ("agg_add" if i else "agg", _COMPLETE_TOTALS, "sum"))])
+_tier("shop.wca10160.total_completed", 5, "lookup; customer search for both names; both customer pages (order lists); "
+      "python sum of the completed totals; done")
+
+RETURN_NOTES = ["Outside our return policy", "Not eligible for a return", "Return window has passed or the order is not complete"]
+
+
+def _returns_decisions(d, reason, days):
+    orders = {o["id"]: o for o in d["orders"]}
+    out = []
+    for x in d["returns"]:
+        if x["status"] == "pending" and x["reason"] == reason:
+            o = orders[x["order_id"]]
+            late = (date.fromisoformat(x["requested"]) - date.fromisoformat(o["created"])).days > days
+            out.append({"return_id": x["id"], "order_id": o["id"], "approve": o["status"] == "complete" and not late})
+    return sorted(out, key=lambda x: -x["return_id"])
+
+
+@_v2("shop.chore.process_returns", "mutate", "test", "WebChoreArena-style shop return requests (own wording)",
+     'Process every pending return request with the reason "{reason}": approve it if its order is complete and the return was '
+     "requested at most {days} days after the order date; otherwise reject it with the rejection note \"{note}\".", "/admin", 10,
+     infeasible=True, targets="7-10 return requests, each approved or rejected by a rule on its order")
+def _(d, r, feasible):
+    from ..sites.shop.seed import RETURN_CLOSED_REASON, RETURN_REASONS, RETURN_WINDOWS
+    note = r.choice(RETURN_NOTES)
+    combos = [(reason, days, _returns_decisions(d, reason, days)) for reason in RETURN_REASONS for days in RETURN_WINDOWS]
+    for need in (2, 1, 0):  # both outcomes should occur
+        cands = [c for c in combos if min(sum(x["approve"] for x in c[2]), sum(not x["approve"] for x in c[2])) >= need]
+        if cands:
+            break
+    reason, days, items = r.choice(cands)
+    if not feasible:
+        reason, items = RETURN_CLOSED_REASON, []
+    other = next(x for x in d["returns"] if x["status"] == "pending" and x["reason"] != reason)
+    return {"reason": reason, "days": days, "note": note, "items": items,
+            "_g": G(feasible, [W("returns", x["return_id"], {"status": "approved"} if x["approve"] else
+                               {"status": "rejected", "note": note}) for x in items],
+                    distractor=[None, "returns", other["id"], {"status": "approved"}],
+                    why=f'there are no pending return requests with the reason "{reason}"')}
+
+
+def _returns_oracle(p):
+    back = f"/admin/returns?{urlencode({'status': 'pending', 'reason': p['reason']})}"
+    steps = [("goto", "/admin"), ("click", link("Sales › Returns")), ("select", "#filter-status", "pending"),
+             ("select", "#filter-reason", p["reason"]), ("click", "#filter-btn")]
+    for x in p["items"]:
+        rid = _href(f"/admin/returns/{x['return_id']}")
+        steps += [*_order_nav(x["order_id"]), ("goto", back), ("seek", rid), ("click", rid)]  # the order: status and date
+        steps += [("click", "#approve-btn"), SUBMIT_OK] if x["approve"] else \
+            [("fill", "input[name=note]", p["note"]), ("click", "#reject-btn"), SUBMIT_OK]
+    return steps
+
+
+_reg("shop.chore.process_returns", _returns_oracle)
+_tier("shop.chore.process_returns", 5, "lookup; return list filtered by status and reason; order search per request "
+      "(status, date); one approve or reject replay per request; done")
+
+
+# ------------------------------------------------------------------------------------------------ forge
+ROLE_PAIRS = [("Maintainer", "Developer"), ("Developer", "Reporter"), ("Maintainer", "Reporter")]
+
+
+@_v2("forge.chore.staff_by_workload", "mutate", "train", "WebChoreArena-style forge staffing by workload (own wording)",
+     "Add everyone who currently has an open issue assigned to them in the {src} repo as a member of the {dst} repo: as {hi} "
+     "if they have {k} or more open issues assigned to them in {src}, otherwise as {lo}.", "/", 10,
+     targets="6-11 members, each with a role computed from a count")
+def _(d, r, feasible):
+    un = _users(d)
+    load = {}
+    for i in d["issues"]:
+        if i["state"] == "open" and i["assignee_id"]:
+            load.setdefault(i["project_id"], Counter())[i["assignee_id"]] += 1
+    srcs = sorted(p for p, c in load.items() if 6 <= len(c) <= 11 and 1 not in c) or \
+        [max((p for p, c in load.items() if 1 not in c), key=lambda p: len(load[p]))]
+    src = r.choice(srcs)
+    cnt = load[src]
+    ks = [k for k in range(2, 8) if 2 <= sum(n >= k for n in cnt.values()) <= len(cnt) - 2] or [max(cnt.values())]
+    k = r.choice(ks)
+    hi, lo = r.choice(ROLE_PAIRS)
+    team = {}
+    for m in d["members"]:
+        team.setdefault(m["project_id"], set()).add(m["user_id"])
+    dst = r.choice(sorted(p["id"] for p in d["projects"] if p["id"] != src and not team.get(p["id"], set()) & set(cnt)))
+    name = {p["id"]: p["name"] for p in d["projects"]}
+    people = [{"user_id": u, "username": un[u], "open": n, "role": hi if n >= k else lo} for u, n in sorted(cnt.items(), key=lambda x: un[x[0]])]
+    idle = sorted(team[src] - set(cnt) - team.get(dst, set()) - {1}) or [u for u in _non_members(d, dst) if u not in cnt]
+    return {"src": name[src], "dst": name[dst], "k": k, "hi": hi, "lo": lo, "src_id": src, "dst_id": dst, "people": people,
+            "_g": G(feasible, [W("members", [dst, x["user_id"]], {"role": x["role"]}) for x in people],
+                    distractor=[None, "members", [dst, idle[0]], {"role": lo}])}
+
+
+_reg("forge.chore.staff_by_workload",
+     lambda p: [*_project_nav(p["src"], "issues"),
+                *[st for x in p["people"] for st in (("select", "#filter-assignee", x["username"]), ("click", "#filter-btn"))],
+                *_project_nav(p["dst"], "members"),
+                *[st for x in p["people"] for st in (("fill", "input[name=username]", x["username"]),
+                                                     ("select", "select[name=access_level]", x["role"]),
+                                                     ("click", button("Invite")), SUBMIT_OK)]])
+_tier("forge.chore.staff_by_workload", 5, "lookup; project search for both repos; open issues of the first repo (all pages, "
+      "or one assignee filter per member); one member replay per person with their role; done")
+
+
+@_v2("forge.chore.assign_to_author", "mutate", "test", "WebChoreArena-style forge issue triage (own wording)",
+     'Assign every open issue in milestone "{milestone}" of the {repo} repo that has no assignee to the user who opened it.',
+     "/", 12, infeasible=True, targets="4-10 issues, each assigned to its own author")
+def _(d, r, feasible):
+    un = _users(d)
+    name = {p["id"]: p["name"] for p in d["projects"]}
+    title = {m["id"]: m["title"] for m in d["milestones"]}
+    groups = {}
+    for i in d["issues"]:
+        if i["state"] == "open" and i["milestone_id"]:
+            groups.setdefault((i["project_id"], title[i["milestone_id"]]), []).append(i)
+
+    def free(v):
+        return [i for i in v if i["assignee_id"] is None]
+    cands = sorted(k for k, v in groups.items() if 4 <= len(free(v)) <= 10) or \
+        [max(groups, key=lambda k: (min(len(free(groups[k])), 10), k))]
+    pid, ms = r.choice(cands)
+    if not feasible:  # a milestone that other repos have but this one does not
+        ms = r.choice(sorted(set(title.values()) - {t for (p, t) in groups if p == pid}
+                             - {m["title"] for m in d["milestones"] if m["project_id"] == pid}))
+    iss = sorted(free(groups.get((pid, ms), [])), key=lambda i: -i["number"])
+    taken = [i for i in groups.get((pid, ms), []) if i["assignee_id"] not in (None, i["author_id"])]
+    elsewhere = [i for i in d["issues"] if i["project_id"] == pid and i["state"] == "open" and i["assignee_id"] is None
+                 and i not in iss]
+    dis = (taken + elsewhere + [i for i in d["issues"] if i["project_id"] == pid and i["assignee_id"] != i["author_id"]])[0]
+    return {"milestone": ms, "repo": name[pid], "project_id": pid,
+            "issues": [{"number": i["number"], "author": un[i["author_id"]]} for i in iss],
+            "_g": G(feasible, [W("issues", i["id"], {"assignee_id": i["author_id"]}) for i in iss],
+                    distractor=[None, "issues", dis["id"], {"assignee_id": dis["author_id"]}],
+                    why=f"the {name[pid]} repo has no milestone named {ms}")}
+
+
+def _assign_author_oracle(p):
+    base = f"/projects/{p['project_id']}/issues"
+    back = f"{base}?{urlencode({'state': 'open', 'assignee': 'none', 'milestone': p['milestone']})}"
+    return [*_project_nav(p["repo"], "issues"), ("select", "#filter-milestone", p["milestone"]),
+            ("select", "#filter-assignee", "none"), ("click", "#filter-btn"),
+            *[st for x in p["issues"] for st in (
+                ("seek", _href(f"{base}/{x['number']}")), ("click", _href(f"{base}/{x['number']}")), ("read", "#author"),
+                ("select", "#assignee-select", x["author"]), ("api", "#assign-btn"), ("goto", back))]]
+
+
+_reg("forge.chore.assign_to_author", _assign_author_oracle)
+_tier("forge.chore.assign_to_author", 6, "lookup; project search; issue list filtered by milestone and no assignee; the "
+      "4-10 issue pages (author); one assign replay per issue; done")
+
+
+# ------------------------------------------------------------------------------------------------ forum
+def _top(d, f, n=None):
+    ps = sorted((p for p in d["posts"] if p["forum_id"] == f), key=lambda p: (p["score"], p["id"]), reverse=True)
+    return ps if n is None else ps[:n] if len(ps) > n and ps[n - 1]["score"] > ps[n]["score"] else None  # None: no clear cut
+
+
+@_v2("forum.wca30190.upvote_above_avg", "mutate", "train",
+     "WebChoreArena reddit task 30190 (adapted: forum; the average is spelled out as that of the 20 posts)",
+     "Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in "
+     "forum {forum}.", "/", 8, infeasible=True, targets="5-13 of the top 20 posts")
+def _(d, r, feasible):
+    fname, _ = _forum_maps(d)
+    n_comments = Counter(c["post_id"] for c in d["comments"])
+    f = r.choice(sorted(f for f in fname if _top(d, f, 20)))
+    top = _top(d, f, 20)
+    avg = sum(n_comments[p["id"]] for p in top) / 20
+    ids = [p["id"] for p in top if n_comments[p["id"]] > avg]
+    want, side, needs = _vote_targets(ids, 1, _my_votes(d))
+    forum = fname[f] if feasible else _missing_forum(d, r)
+    return {"forum": forum, "post_ids": ids, "needs": needs, "average": avg,
+            "_g": G(feasible, want, side=side, why=f"there is no forum named {forum}",
+                    distractor=_vote_distractor(d, [p["id"] for p in top + _top(d, f)[20:] if p["id"] not in ids], 1))}
+
+
+_reg("forum.wca30190.upvote_above_avg",
+     lambda p: [("goto", "/"), ("click", "#nav-forums"), ("click", link(f"f/{p['forum']}")), ("click", link("Top")),
+                *_each_post(p["needs"], f"/f/{p['forum']}?sort=top", [("api", "#upvote")])])
+_tier("forum.wca30190.upvote_above_avg", 4, "lookup; the forum's Top listing, pages 1-2 (scores and comment counts); one "
+      "vote replay per post above the average; done")
+
+
+@_v2("forum.wca30120.top_in_both", "retrieve", "train",
+     "WebChoreArena reddit task 30120 (adapted: forums and top N; our site has no deleted users)",
+     "Find all users who have a post in the top {n} by votes in both forum {a} and forum {b}. If there are multiple users, "
+     "separate them with commas like user1, user2. Output the usernames in alphabetical order.", "/", 6, answer_type="set",
+     targets="1-6 usernames out of 2 x 20-50 ranked posts")
+def _(d, r, feasible):
+    fname, uname = _forum_maps(d)
+    tops = {(f, n): {p["author_id"] for p in _top(d, f, n)} for f in sorted(fname) for n in (20, 30, 50) if _top(d, f, n)}
+    cands = [(a, b, n) for (a, n) in tops for (b, m) in tops if a < b and n == m and 1 <= len(tops[(a, n)] & tops[(b, n)]) <= 6]
+    a, b, n = r.choice(cands)
+    if r.random() < 0.5:
+        a, b = b, a
+    both = sorted(uname[u] for u in tops[(a, n)] & tops[(b, n)])
+    mine = _my_votes(d)
+    pid = next(p["id"] for p in _top(d, a, n) if p["id"] not in mine)
+    return {"n": n, "a": fname[a], "b": fname[b],
+            "_g": G(feasible, answer=both, answer_type="set", universe=[None, "SELECT username FROM users"],
+                    distractor=[None, "votes", [1, pid], {"value": 1}])}
+
+
+_reg("forum.wca30120.top_in_both",
+     lambda p: [*[st for f in (p["a"], p["b"]) for st in (
+         ("goto", "/"), ("click", "#nav-forums"), ("click", link(f"f/{f}")), ("click", link("Top")),
+         ("top", 'ol.posts a[href^="/u/"]', p["n"]))], ("common",)])
+_tier("forum.wca30120.top_in_both", 3, "lookup; the Top listing of both forums, n/10 pages each; done with the common authors")
+
+ENDPOINTS.update({
+    "network.chore.role_outreach": {"network POST /api/invitations"},
+    "network.chore.cofounders": {"network POST /api/invitations"},
+    "mail.chore.otp_batch": {"network POST /settings/security/verify", "mail POST /m/{id}/delete"},
+    "shop.chore.cancel_low_stock": {"shop POST /admin/orders/{id}/cancel", "shop POST /admin/api/orders/{id}/comments"},
+    "shop.wca10160.total_completed": set(),
+    "shop.chore.process_returns": {"shop POST /admin/returns/{id}/approve", "shop POST /admin/returns/{id}/reject"},
+    "forge.chore.staff_by_workload": {"forge POST /projects/{id}/members"},
+    "forge.chore.assign_to_author": {"forge POST /api/projects/{id}/issues/{id}/assignee"},
+    "forum.wca30190.upvote_above_avg": {"forum POST /api/posts/{id}/vote"},
+    "forum.wca30120.top_in_both": set(),
+})
+CHORE_TEMPLATES = [k for k in V2 if V2[k].get("tier") == "chore"]
+V2_TEMPLATES = [k for k, t in TEMPLATES.items() if t.version == 2]
+assert len(CHORE_TEMPLATES) == 10 and len(V2_TEMPLATES) == 40 and set(V2_TEMPLATES) <= set(ORACLES) and set(V2_TEMPLATES) == set(ENDPOINTS)

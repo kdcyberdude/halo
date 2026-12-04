@@ -314,3 +314,76 @@ def _v2_routes(s: Site) -> None:
             c.execute("DELETE FROM reviews WHERE id=?", (rid,))
         back = request.headers.get("referer") or "/admin/reviews"
         return s.redirect(request, back if "/admin/reviews" in back else "/admin/reviews", f"Review #{rid} deleted")
+
+    _chore_routes(s)
+
+
+def _chore_routes(s: Site) -> None:
+    """RecallBench v2 chore tier: two read-only reports (low stock, ordered products) and return requests."""
+    app = s.app
+
+    @app.get("/admin/reports/low-stock")
+    def low_stock(request: Request, below: str = "10"):
+        s.user(request)
+        n = int(below) if below.isdigit() else 10
+        with s.db() as c:
+            rows, pager = s.paginate(request, c, "SELECT * FROM products WHERE stock < ? ORDER BY stock, name", (n,), 20)
+        return s.render(request, "report_low_stock.html", rows=rows, pager=pager, below=n)
+
+    @app.get("/admin/reports/ordered")
+    def ordered(request: Request, q: str = "", status: str = ""):
+        s.user(request)
+        where, args = ["1=1"], []
+        if q:
+            where.append("(p.sku LIKE ? OR p.name LIKE ?)")
+            args += [f"%{q}%"] * 2
+        if status:
+            where.append("o.status=?")
+            args.append(status)
+        with s.db() as c:
+            rows, pager = s.paginate(request, c, "SELECT i.id, i.qty, i.price, o.id AS order_id, o.created, o.status, p.sku, p.name "
+                                     "FROM order_items i JOIN orders o ON o.id=i.order_id JOIN products p ON p.id=i.product_id "
+                                     f"WHERE {' AND '.join(where)} ORDER BY o.id DESC, i.id", args, 20)
+        return s.render(request, "report_ordered.html", rows=rows, pager=pager, q=q, status=status)
+
+    @app.get("/admin/returns")
+    def returns(request: Request, status: str = "", reason: str = ""):
+        s.user(request)
+        where, args = ["1=1"], []
+        if status:
+            where.append("r.status=?")
+            args.append(status)
+        if reason:
+            where.append("r.reason=?")
+            args.append(reason)
+        with s.db() as c:
+            rows, pager = s.paginate(request, c, "SELECT r.*, p.name AS product FROM returns r JOIN products p ON p.id=r.product_id "
+                                     f"WHERE {' AND '.join(where)} ORDER BY r.id DESC", args, 15)
+            reasons = [x[0] for x in c.execute("SELECT DISTINCT reason FROM returns ORDER BY 1")]
+        return s.render(request, "returns.html", rows=rows, pager=pager, status=status, reason=reason, reasons=reasons)
+
+    def _return(c, rid):
+        return one(c, "SELECT r.*, p.name AS product, p.sku, c.name AS customer FROM returns r JOIN products p ON p.id=r.product_id "
+                      "JOIN orders o ON o.id=r.order_id JOIN customers c ON c.id=o.customer_id WHERE r.id=?", (rid,))
+
+    @app.get("/admin/returns/{rid}")
+    def return_page(request: Request, rid: int):
+        s.user(request)
+        with s.db() as c:
+            x = _return(c, rid)
+        return s.render(request, "return.html", x=x)
+
+    def decide(status):
+        async def handler(request: Request, rid: int):
+            s.user(request)
+            f = await s.form(request)
+            with s.db() as c:
+                x = _return(c, rid)
+                if x["status"] != "pending":
+                    return s.redirect(request, f"/admin/returns/{rid}", f"Return #{rid} was already {x['status']}", err=True)
+                c.execute("UPDATE returns SET status=?, note=? WHERE id=?", (status, f.get("note", "")[:200], rid))
+            return s.redirect(request, f"/admin/returns/{rid}", f"Return #{rid} {status}")
+        return handler
+
+    app.post("/admin/returns/{rid}/approve")(decide("approved"))
+    app.post("/admin/returns/{rid}/reject")(decide("rejected"))

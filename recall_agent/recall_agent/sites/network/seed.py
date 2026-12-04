@@ -188,4 +188,53 @@ def extend_v2(seed: int, d: dict) -> dict:
                       for i, (n, f) in enumerate(zip(allc, followers))]
     d["company_follows"] = [{"user_id": 1, "company_id": c} for c in r.sample(range(1, len(allc) + 1), 8)]
     d["verifications"] = security_mail(seed)["verifications"]
+    return _chore(seed, d)
+
+
+# ------------------------------------------------------------------------------- RecallBench v2 chore tier
+SCHEMA_V2 += """
+CREATE TABLE company_leaders(company_id INTEGER, user_id INTEGER, title TEXT, PRIMARY KEY(company_id, user_id));
+"""
+COFOUNDER_TITLES = ["Co-founder & CEO", "Co-founder & CTO", "Co-founder & CPO"]
+EXEC_TITLES = ["COO", "CFO", "VP Sales", "Founding Engineer", "Chief of Staff", "Head of People"]
+STAFF_HEADS = {"Engineering Manager": "Head of Engineering", "Sales Lead": "Head of Sales", "Marketing Manager": "Head of Marketing"}
+
+
+def _chore(seed: int, d: dict) -> dict:
+    """Chore-tier data: a leadership list for every company in the directory. Companies that already have people on
+    LinkUp list their "Founder at ..." people as co-founders (plus sometimes a non-founder head of a team); the
+    other ~40 directory companies get 2-3 co-founders and 1-2 other executives as new people (headline "CEO at X").
+    A few of the new people are already connected with you or have a pending invitation with you. The new people
+    never share a headline role with the older ones and at most two of them share a role and a city."""
+    r = Random(f"network:{seed}:chore")
+    staff = {}
+    for u in d["users"]:
+        staff.setdefault(u["company"], []).append(u)
+    names = iter(unique(r, lambda: f"{r.choice(FIRST)} {r.choice(LAST)}", 220,
+                        {u["name"] for u in d["users"]} | {c["name"] for c in d["contacts"]}))
+    cities, n_role = r.sample(CITIES, len(CITIES)), {}
+    leaders, fresh = [], []
+    for co in d["companies"]:
+        if co["name"] in staff:
+            people = staff[co["name"]]
+            leaders += [{"company_id": co["id"], "user_id": u["id"], "title": "Co-founder"} for u in people
+                        if u["id"] != 1 and u["headline"].startswith("Founder at ")]
+            heads = [u for u in people if u["id"] != 1 and u["headline"].split(" at ")[0] in STAFF_HEADS]
+            if heads and r.random() < 0.7:
+                u = r.choice(heads)
+                leaders.append({"company_id": co["id"], "user_id": u["id"], "title": STAFF_HEADS[u["headline"].split(" at ")[0]]})
+            continue
+        for title in COFOUNDER_TITLES[: r.randint(2, 3)] + r.sample(EXEC_TITLES, r.randint(1, 2)):
+            role, name, uid = title.split(" & ")[-1], next(names), len(d["users"]) + 1
+            n_role[role] = n_role.get(role, 0) + 1
+            d["users"].append({"id": uid, "username": name.lower().replace(" ", "."), "password": PASSWORD, "name": name,
+                               "headline": f"{role} at {co['name']}", "company": co["name"],
+                               "city": cities[n_role[role] % len(cities)]})
+            leaders.append({"company_id": co["id"], "user_id": uid, "title": title})
+            fresh.append(uid)
+    picked = r.sample(fresh, min(len(fresh), 22))
+    d["connections"] += [{"a": 1, "b": b} for b in picked[:12]]
+    d["conn_requests"] += [{"from_id": u, "to_id": 1, "note": "", "status": "pending", "created": "2026-11-30"} for u in picked[12:16]]
+    d["conn_requests"] += [{"from_id": 1, "to_id": u, "note": "", "status": "pending", "created": "2026-12-01"} for u in picked[16:22]]
+    d["company_leaders"] = leaders
     return d

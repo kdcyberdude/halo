@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 from urllib.parse import urljoin
 
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
-MAX_ELEMENTS = 80
-MAX_TEXT = 2500  # chars of main text; whole snapshot stays around 1.5k tokens
+from . import config
+
 MAX_HEADER = 200  # chars of page header/nav text (e.g. "Signed in as <user>")
 
 # Tags every visible interactive element with data-ref="eN" (kept stable within one document)
@@ -68,11 +69,56 @@ def render_snapshot(s: dict) -> str:
     return f"title: {s['title']}\nurl: {s['url']}\n{header}elements:\n" + "\n".join(s["elements"]) + f"\ntext:\n{s['text']}"
 
 
+def _text_diff(old: str, new: str, context: int = 4, limit: int = 800) -> str | None:
+    """Changed word runs of the page text with a few words of context; None if the text mostly changed."""
+    if old == new:
+        return ""
+    a, b = old.split(" "), new.split(" ")
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    if sm.ratio() < 0.6:
+        return None
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag != "equal":
+            before, after = " ".join(a[max(0, i1 - context):i1]), " ".join(b[j2:j2 + context])
+            was = f' (was "{" ".join(a[i1:i2])}")' if i2 > i1 else ""
+            out.append(f'… {before} [{" ".join(b[j1:j2])}]{was} {after} …')
+    s = "\n".join(out)
+    return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0] + " …"
+
+
+def render_diff(prev: dict | None, cur: dict) -> str | None:
+    """What changed since the previous snapshot of the same page (refs stay valid); None when a full snapshot is
+    clearer: another page, or most of the page changed."""
+    if prev is None or prev["url"] != cur["url"] or prev["title"] != cur["title"]:
+        return None
+    old, new = set(prev["elements"]), set(cur["elements"])
+    changed = [e for e in cur["elements"] if e not in old]
+    refs = {e.split("]", 1)[0] for e in changed}
+    removed = [e.split("]", 1)[0] + "]" for e in prev["elements"] if e not in new and e.split("]", 1)[0] not in refs]
+    if len(changed) + len(removed) > max(8, len(cur["elements"]) // 2):
+        return None
+    text = _text_diff(prev["text"], cur["text"])
+    if text is None:
+        return None
+    lines = [f"title: {cur['title']}", f"url: {cur['url']}",
+             "same page as before: only changes are shown, all other elements and refs are unchanged"]
+    if changed:
+        lines += ["changed elements:", *changed]
+    if removed:
+        lines.append("removed elements: " + " ".join(removed))
+    lines.append("text changes:\n" + text if text else "text: unchanged")
+    if not changed and not removed and not text:
+        lines.append("(nothing visible changed)")
+    return "\n".join(lines)
+
+
 class BrowserSession:
     """One browser context + page (one per episode)."""
 
     def __init__(self, context: BrowserContext, page: Page):
         self.context, self.page = context, page
+        self._last: dict | None = None  # previous raw snapshot, for diff_snapshots
         self._inflight: set = set()
         context.on("request", lambda r: self._inflight.add(r))
         context.on("requestfinished", lambda r: self._inflight.discard(r))
@@ -89,11 +135,17 @@ class BrowserSession:
         while self._inflight and asyncio.get_running_loop().time() < t_end:
             await asyncio.sleep(0.05)
 
-    async def snapshot(self) -> str:
+    async def snapshot(self, after_action: bool = False) -> str:
+        """The page as text. after_action (a click/type/select, with diff_snapshots on): only what changed, when
+        the page is the same one as in the previous snapshot."""
         await self._settle()
+        cfg = config.CFG
         for _ in range(3):  # retry if a navigation destroys the execution context mid-evaluate
             try:
-                return render_snapshot(await self.page.evaluate(_SNAPSHOT_JS, [MAX_ELEMENTS, MAX_TEXT, MAX_HEADER]))
+                cur = await self.page.evaluate(_SNAPSHOT_JS, [cfg.max_elements, cfg.max_text, MAX_HEADER])
+                diff = render_diff(self._last, cur) if after_action and cfg.diff_snapshots else None
+                self._last = cur
+                return diff or render_snapshot(cur)
             except Exception:
                 await self.page.wait_for_timeout(300)
         return f"title: ?\nurl: {self.page.url}\n(snapshot failed)"
@@ -107,14 +159,14 @@ class BrowserSession:
 
     async def click(self, ref: str) -> str:
         await self._loc(ref).click(timeout=5000)
-        return await self.snapshot()
+        return await self.snapshot(after_action=True)
 
     async def type(self, ref: str, text: str, submit: bool = False) -> str:
         loc = self._loc(ref)
         await loc.fill(text, timeout=5000)
         if submit:
             await loc.press("Enter")
-        return await self.snapshot()
+        return await self.snapshot(after_action=True)
 
     async def select(self, ref: str, value: str) -> str:
         loc = self._loc(ref)
@@ -122,7 +174,7 @@ class BrowserSession:
             await loc.select_option(value=value, timeout=3000)
         except Exception:
             await loc.select_option(label=value, timeout=3000)
-        return await self.snapshot()
+        return await self.snapshot(after_action=True)
 
     async def close(self):
         await self.context.close()

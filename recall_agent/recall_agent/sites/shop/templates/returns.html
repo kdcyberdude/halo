@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Returns{% endblock %}
+{% block content %}<h1>Return requests</h1><p><a href="/admin">« Admin dashboard</a></p>
+<form method="get" id="filter-form"><label style="display:inline">Status <select name="status" id="filter-status"><option value="">Any</option>{% for st in ["pending", "approved", "rejected"] %}<option{{ ' selected' if status == st }}>{{ st }}</option>{% endfor %}</select></label>
+<label style="display:inline">Reason <select name="reason" id="filter-reason"><option value="">Any</option>{% for x in reasons %}<option{{ ' selected' if reason == x }}>{{ x }}</option>{% endfor %}</select></label> <button type="submit" id="filter-btn">Filter</button></form>
+<table id="returns"><tr><th>Return</th><th>Order</th><th>Product</th><th>Qty</th><th>Reason</th><th>Requested</th><th>Status</th></tr>
+{% for x in rows %}<tr id="return-{{ x.id }}"><td><a href="/admin/returns/{{ x.id }}">R{{ x.id }}</a></td><td><a href="/admin/orders/{{ x.order_id }}">#{{ x.order_id }}</a></td><td>{{ x.product }}</td><td>{{ x.qty }}</td><td>{{ x.reason }}</td><td>{{ x.requested }}</td><td>{{ x.status }}</td></tr>{% else %}<tr><td colspan="7">No return requests found.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

@@ -8,8 +8,10 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from playwright.async_api import Page
 
+from . import config
+
 MAX_RESP = 800  # response excerpt of a write (status + short confirmation is enough)
-MAX_RESP_GET = 3000  # response excerpt of a GET (a list page must be readable without re-opening it)
+# a GET's excerpt length is config.CFG.max_resp_get (a list page must be readable without re-opening it)
 
 _TOKEN_JS = r"""
 ([src, field]) => {
@@ -177,6 +179,6 @@ async def _replay(page: Page, card: dict, params: dict, origin: str) -> dict:
                 ok = all(rj.get(k) == v for k, v in want["json"].items())
             except Exception:
                 ok = False
-    limit = MAX_RESP_GET if is_get else MAX_RESP
+    limit = config.CFG.max_resp_get if is_get else MAX_RESP
     return {"status": r["status"], "ok": ok, "url": r["url"], "csrf_refreshed": refreshed,
             "response": _text(r["text"], r["ctype"], limit, links=is_get), "error": None}

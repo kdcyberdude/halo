@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}Return R{{ x.id }}{% endblock %}
+{% block content %}<p><a href="/admin/returns">« Return requests</a></p><h1>Return R{{ x.id }}</h1>
+<p>Order <a href="/admin/orders/{{ x.order_id }}" id="order-link">#{{ x.order_id }}</a> · customer {{ x.customer }} · requested <span id="requested">{{ x.requested }}</span></p>
+<p>{{ x.qty }} × {{ x.product }} ({{ x.sku }}) · reason: <b id="reason">{{ x.reason }}</b></p>
+<p>Status: <b id="status">{{ x.status }}</b>{% if x.note %} · note: <span id="note">{{ x.note }}</span>{% endif %}</p>
+{% if x.status == 'pending' %}<form class="inline" method="post" action="/admin/returns/{{ x.id }}/approve"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="approve-btn">Approve return</button></form>
+<form method="post" action="/admin/returns/{{ x.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label style="display:inline">Rejection note <input name="note" size="40"></label> <button type="submit" id="reject-btn">Reject return</button></form>{% endif %}{% endblock %}

@@ -16,7 +16,6 @@ from ..tasks import TEMPLATES
 
 DATA_DIR = Path(os.environ.get("RECALL_DATA_DIR") or Path(__file__).resolve().parents[3] / "data")
 TOKENIZER = "thinkingmachines/Inkling-2-Mini"
-MAX_CONTEXT_CHARS = 40000  # harness default (run_task does not override run_episode's max_context_chars)
 NUDGE = "Continue: call a tool, or call done when the task is finished."
 TRAIN_TEMPLATES = frozenset(k for k, t in TEMPLATES.items() if t.split == "train")
 TEST_TEMPLATES = frozenset(k for k, t in TEMPLATES.items() if t.split == "test")
@@ -114,7 +113,7 @@ def compact_like_harness(messages: list[dict]) -> list[dict]:
     """The context the harness would send at the end of this trajectory (same compact() and snapshot indices)."""
     names = {tc["id"]: tc["function"]["name"] for m in messages if m["role"] == "assistant" for tc in m.get("tool_calls") or []}
     snaps = [i for i, m in enumerate(messages) if m["role"] == "tool" and names.get(m.get("tool_call_id")) in BROWSER_TOOLS]
-    return compact(messages, snaps, MAX_CONTEXT_CHARS)
+    return compact(messages, snaps)  # the trigger and what is kept come from harness.config (RECALL_HARNESS)
 
 
 @lru_cache(1)

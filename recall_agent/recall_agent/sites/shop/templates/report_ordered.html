@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Ordered products{% endblock %}
+{% block content %}<h1>Ordered products report</h1><p><a href="/admin">« Admin dashboard</a> · one row per order line</p>{{ search(q, "Search by SKU or product") }}
+<p id="status-filter">Order status: <a href="?{{ 'q=' ~ q|urlencode ~ '&' if q }}">All</a>{% for st in ["pending", "processing", "complete", "canceled"] %} · <a href="?{{ 'q=' ~ q|urlencode ~ '&' if q }}status={{ st }}">{{ st }}</a>{% endfor %}{% if status %} <span class="muted">(showing {{ status }})</span>{% endif %}</p>
+<table id="ordered"><tr><th>Order</th><th>Date</th><th>Order status</th><th>SKU</th><th>Product</th><th>Qty</th></tr>
+{% for i in rows %}<tr><td><a href="/admin/orders/{{ i.order_id }}">#{{ i.order_id }}</a></td><td>{{ i.created }}</td><td>{{ i.status }}</td><td>{{ i.sku }}</td><td>{{ i.name }}</td><td>{{ i.qty }}</td></tr>{% else %}<tr><td colspan="6">No order lines found.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

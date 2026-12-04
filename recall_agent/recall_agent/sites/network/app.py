@@ -237,7 +237,9 @@ def _v2_routes(s: Site) -> None:
             co = one(c, "SELECT * FROM companies WHERE id=?", (cid,))
             following = c.execute("SELECT 1 FROM company_follows WHERE user_id=? AND company_id=?", (me["id"], cid)).fetchone()
             staff = c.execute("SELECT COUNT(*) FROM users WHERE company=?", (co["name"],)).fetchone()[0]
-        return s.render(request, "company.html", co=co, following=following is not None, staff=staff)
+            leaders = c.execute("SELECT u.id, u.name, l.title FROM company_leaders l JOIN users u ON u.id=l.user_id "
+                                "WHERE l.company_id=? ORDER BY l.title, u.name", (cid,)).fetchall()  # chore tier
+        return s.render(request, "company.html", co=co, following=following is not None, staff=staff, leaders=leaders)
 
     @app.post("/api/companies/{cid}/follow")
     async def company_follow(request: Request, cid: int):

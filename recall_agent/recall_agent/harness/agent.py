@@ -9,6 +9,7 @@ from collections import Counter
 
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, InternalServerError, RateLimitError
 
+from . import config
 from .tools import BROWSER_TOOLS, TOOLS, ToolEnv
 
 SYSTEM_PROMPT = """You are a web agent. You work in a browser that is already logged in to a local web app.
@@ -31,7 +32,6 @@ How to work:
 8. If the task cannot be done as stated (for example the item or user it names does not exist), change nothing and
    call done with an `answer` that says it is not possible and why."""
 
-KEEP_SNAPSHOTS = 2
 _DIGEST_IDS = re.compile(r"-> (/\S*\d\S*)|(?<![\w])#([\w-]*\d[\w-]*)")
 
 
@@ -47,14 +47,20 @@ def digest(content: str, max_ids: int = 300) -> str:
     if ids:
         s = " ".join(ids)
         out += " | ids: " + (s if len(s) <= max_ids else s[:max_ids].rsplit(" ", 1)[0] + " …")
+    n = config.CFG.digest_text_chars
+    if n and "\ntext:\n" in content:
+        text = content.split("\ntext:\n", 1)[1].strip()
+        out += " | text: " + (text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + " …")
     return out
 
 
-def compact(messages: list[dict], snap_idx: list[int], max_chars: int) -> list[dict]:
+def compact(messages: list[dict], snap_idx: list[int], max_chars: int | None = None) -> list[dict]:
     """Once the conversation grows past max_chars, replace all but the newest snapshots by a one-line digest."""
+    max_chars = config.CFG.max_context_chars if max_chars is None else max_chars
     if sum(len(str(m.get("content") or "")) for m in messages) <= max_chars:
         return messages
-    old = set(snap_idx[:-KEEP_SNAPSHOTS])
+    keep = config.CFG.keep_snapshots
+    old = set(snap_idx[:-keep] if keep else snap_idx)
     out = []
     for i, m in enumerate(messages):
         if i in old:
@@ -69,7 +75,7 @@ TEXT_DONE = re.compile(r'\bdone\s*(?:\(\s*)?(\{.*?\})?\s*\)?\s*\.?\s*$', re.S)
 
 async def run_episode(client: AsyncOpenAI, model: str, env: ToolEnv, user_prompt: str, *, temperature: float = 0.0,
                       seed: int | None = None, max_turns: int = 30, max_tokens: int | None = None,
-                      max_context_chars: int = 40000, extra_body: dict | None = None) -> dict:
+                      max_context_chars: int | None = None, extra_body: dict | None = None) -> dict:
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_prompt}]
     snap_idx: list[int] = []
     by_name: Counter = Counter()

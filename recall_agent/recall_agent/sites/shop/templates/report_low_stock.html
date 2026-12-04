@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Low stock{% endblock %}
+{% block content %}<h1>Low stock report</h1><p><a href="/admin">« Admin dashboard</a></p>
+<form method="get" id="below-form"><label style="display:inline">Show products with fewer than <input name="below" id="below" type="number" min="1" value="{{ below }}" size="4"> units in stock</label> <button type="submit" id="below-btn">Show</button></form>
+<p id="below-note">Products with fewer than <b>{{ below }}</b> units in stock, lowest first.</p>
+<table id="low-stock"><tr><th>SKU</th><th>Product</th><th>Category</th><th>In stock</th></tr>
+{% for p in rows %}<tr><td>{{ p.sku }}</td><td>{{ p.name }}</td><td>{{ p.category }}</td><td class="qty">{{ p.stock }}</td></tr>{% else %}<tr><td colspan="4">No products below this level.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

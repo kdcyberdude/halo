@@ -45,11 +45,11 @@ def touch_distractor(ep, task):
 
 def test_v2_registry_sources_and_split():
     ts = [TEMPLATES[k] for k in V2_IDS]
-    assert len(ts) == 30 and Counter(t.split for t in ts) == {"train": 20, "test": 10}
+    assert len(ts) == 40 and Counter(t.split for t in ts) == {"train": 26, "test": 14}  # 30 + the 10 chore-tier templates
     wa = [t for t in ts if t.source.startswith("WebArena-Verified intent_template_id=")]
     real = [t for t in ts if t.source.startswith("REAL ")]
     assert len(wa) == 24 and len(real) == 6
-    assert [t.id for t in ts if t.extra_sites] == ["mail.real_otp.verify"]  # cross-site: read the OTP in mail, act on network
+    assert [t.id for t in ts if t.extra_sites] == ["mail.chore.otp_batch", "mail.real_otp.verify"]  # cross-site: read the OTP in mail, act on network
     assert {t.site for t in ts if t.split == "test"} == set(SITES)  # every site has a test template
     assert Counter(t.kind for t in ts)["retrieve"] >= 3 and Counter(t.kind for t in ts)["mutate"] >= 24
     for t in ts:
@@ -68,10 +68,10 @@ def test_v2_registry_sources_and_split():
 def test_v2_generation_fresh_versioned_and_v0_v1_untouched():
     assert len(generate("all", 3)) == 64 and not [t for t in generate("all", 3) if t.version == 2]  # default = v0 + v1
     a, b, c = generate("all", 5, 2, version=2), generate("all", 5, 2, version=2), generate("all", 6, 2, version=2)
-    assert a == b and len(a) == 60 and {t.version for t in a} == {2}
+    assert a == b and len(a) == 80 and {t.version for t in a} == {2}
     assert sum(x.intent != y.intent for x, y in zip(a, c)) >= 40
     test = generate("test", 987654, 6, version=2)  # the test split is generated fresh at eval time from any seed
-    assert len(test) == 60 and {t.split for t in test} == {"test"} and len({t.template_id for t in test}) == 10
+    assert len(test) == 84 and {t.split for t in test} == {"test"} and len({t.template_id for t in test}) == 14
     assert len({t.intent for t in test}) >= 45
     for t in a:
         assert t.task_id.startswith(f"{t.template_id}:5:") and t.budget_turns == TEMPLATES[t.template_id].budget_turns
@@ -87,7 +87,7 @@ def test_v2_infeasible_rate_and_bulk_sizes():
     assert 0.07 <= sum(not t.params["_g"]["feasible"] for t in test) / len(test) <= 0.2
     bulk = [len(t.params["_g"]["want"]) + len(t.params["_g"]["adds"]) for t in tasks
             if t.params["_g"]["feasible"] and TEMPLATES[t.template_id].kind == "mutate"]
-    assert sum(n >= 5 for n in bulk) / len(bulk) >= 0.6 and max(bulk) <= 15
+    assert sum(n >= 5 for n in bulk) / len(bulk) >= 0.6 and max(bulk) <= 24  # chore tier: up to 12 orders x 2 writes
 
 
 def test_v2_data_scale_and_reset_is_cheap():
@@ -143,7 +143,8 @@ def test_v2_retrieve_answers():
         assert grade(task, ep, ", ".join(reversed(want))).success
         assert grade(task, ep, "The users are: " + " and ".join(want) + ".").success
         assert not grade(task, ep, ", ".join(want[:-1])).success  # one missing
-        assert not grade(task, ep, ", ".join(want) + ", " + task.params["me"]).success  # me is not "other users"
+        # naming yourself in an aside ("besides you, X, the owner") is not an error; a non-member is
+        assert grade(task, ep, ", ".join(want) + f" (you, {task.params['me']}, are the owner)").success
     task = first("shop.wa288.count_reviews_term", 1, True)
     with make_episode(task) as ep:
         assert grade(task, ep, str(task.params["_g"]["answer"])).success

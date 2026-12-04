@@ -18,7 +18,7 @@ image = (modal.Image.from_registry("vllm/vllm-openai:inkling-2-mini")
          .pip_install("fastapi", "uvicorn", "jinja2", "python-multipart", "playwright", "httpx", "pydantic")
          .run_commands("python3 -m playwright install --with-deps chromium")
          .env({"HF_HOME": "/hf"})
-         .add_local_dir(os.path.join(HERE, "..", "recall_agent"), "/root/recall_agent",
+         .add_local_dir(os.environ.get("RECALL_AGENT_DIR") or os.path.join(HERE, "..", "recall_agent"), "/root/recall_agent",
                         ignore=[".venv", "**/__pycache__", "tests", "*.md", ".pytest_cache"]))
 vols = {"/outputs": modal.Volume.from_name("halo-runs"), "/hf": modal.Volume.from_name("halo-hf", create_if_missing=True)}
 SECRETS = [modal.Secret.from_dict({"HF_TOKEN": os.environ.get("HF_TOKEN", "")})]
@@ -46,7 +46,9 @@ def _wait(srv, t0):
 
 @app.function(image=image, gpu="RTX-PRO-6000", volumes=vols, timeout=4 * 3600, cpu=float(os.environ.get("EVAL_CPU", "32")), memory=65536, secrets=SECRETS)
 def run_eval(model: str, name: str, split: str = "test", seeds: str = "0,1,2", npt: int = 5, version: int = 1,
-             condition: str = "both", concurrency: int = 32, episode_timeout: int = 600) -> dict:
+             condition: str = "both", concurrency: int = 32, episode_timeout: int = 600, harness: str = "",
+             templates: str = "") -> dict:
+    """harness: JSON of harness-setting overrides (recall_agent/harness/config.py), e.g. '{"diff_snapshots": true}'."""
     t0 = time.time()
     srv = _start(model)
     if err := _wait(srv, t0):
@@ -57,7 +59,9 @@ def run_eval(model: str, name: str, split: str = "test", seeds: str = "0,1,2", n
         t = time.time()
         rc = subprocess.run(["bash", "-lc", f"cd /root/recall_agent && OPENAI_API_KEY=x python -m recall_agent.eval "
                              f"--base-url http://127.0.0.1:8000/v1 --model mini --seed {s} --split {split} --version {version} "
-                             f"--n-per-template {npt} --condition {condition} --concurrency {concurrency} --episode-timeout {episode_timeout} --out {d} 2>&1 | tail -14"]).returncode
+                             f"--n-per-template {npt} --condition {condition} --templates '{templates}'"
+                             f" --concurrency {concurrency} --episode-timeout {episode_timeout} --out {d} 2>&1 | tail -14"],
+                            env={**os.environ, "RECALL_HARNESS": harness}).returncode
         out[f"s{s}"] = {"rc": rc, "seconds": round(time.time() - t)}
         vols["/outputs"].commit()
     os.makedirs("/outputs/_logs", exist_ok=True)
@@ -69,7 +73,8 @@ def run_eval(model: str, name: str, split: str = "test", seeds: str = "0,1,2", n
 
 @app.function(image=image, gpu="RTX-PRO-6000", volumes=vols, timeout=8 * 3600, cpu=32, memory=65536, secrets=SECRETS)
 def rollouts(model: str, tag: str, seeds: str, samples: int = 4, limit: int = 0, concurrency: int = 16,
-             temperature: float = 0.8, version: int = 1, budget_h: float = 3.0) -> dict:
+             temperature: float = 0.8, version: int = 1, budget_h: float = 3.0, condition: str = "both",
+             harness: str = "") -> dict:
     """Self-rollouts of `model` on TRAIN tasks (collect.py, local provider) -> /outputs/rollouts/raw/mini_<tag>.jsonl.
     Stops starting new tasks after budget_h hours (resumable: rerun skips finished episodes)."""
     t0 = time.time()
@@ -79,7 +84,8 @@ def rollouts(model: str, tag: str, seeds: str, samples: int = 4, limit: int = 0,
     p = subprocess.Popen(["bash", "-lc", f"cd /root/recall_agent && RECALL_DATA_DIR=/outputs/rollouts LOCAL_API_KEY=x "
                           f"python -m recall_agent.datagen.collect --teacher mini --provider local --seeds {seeds} "
                           f"--samples {samples} --limit {limit} --concurrency {concurrency} --temperature {temperature} "
-                          f"--version {version} --budget 1e9 --episode-timeout 1500 --tag {tag} 2>&1 | tail -20"])
+                          f"--version {version} --condition {condition} --budget 1e9 --episode-timeout 1500 --tag {tag} 2>&1 | tail -20"],
+                         env={**os.environ, "RECALL_HARNESS": harness})
     while p.poll() is None and time.time() - t0 < budget_h * 3600:
         time.sleep(60)
         vols["/outputs"].commit()
@@ -92,8 +98,8 @@ def rollouts(model: str, tag: str, seeds: str, samples: int = 4, limit: int = 0,
 
 @app.local_entrypoint()
 def selfplay(model: str, tag: str, seeds: str, samples: int = 4, limit: int = 0, concurrency: int = 16,
-             temperature: float = 0.8, version: int = 1, budget_h: float = 3.0):
-    print(rollouts.remote(model, tag, seeds, samples, limit, concurrency, temperature, version, budget_h))
+             temperature: float = 0.8, version: int = 1, budget_h: float = 3.0, condition: str = "both", harness: str = ""):
+    print(rollouts.remote(model, tag, seeds, samples, limit, concurrency, temperature, version, budget_h, condition, harness))
 
 
 @app.function(image=image, gpu="RTX-PRO-6000", volumes=vols, timeout=3600, cpu=16, memory=65536, secrets=SECRETS)
@@ -131,8 +137,9 @@ def probe(model: str) -> str:
 
 @app.local_entrypoint()
 def main(model: str, name: str, split: str = "test", seeds: str = "0,1,2", npt: int = 5, version: int = 1,
-         condition: str = "both", concurrency: int = 32, episode_timeout: int = 600):
-    r = run_eval.remote(model, name, split, seeds, npt, version, condition, concurrency, episode_timeout)
+         condition: str = "both", concurrency: int = 32, episode_timeout: int = 600, harness: str = "",
+         templates: str = ""):
+    r = run_eval.remote(model, name, split, seeds, npt, version, condition, concurrency, episode_timeout, harness, templates)
     print(r)
     for s in seeds.split(","):
         local = os.path.join(HERE, "..", "runs", f"modal_{name}_{split}_s{s}")
