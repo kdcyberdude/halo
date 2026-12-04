@@ -3,6 +3,8 @@
 
 from functools import partial
 
+from datasets import Features, List, Value
+
 from halo.callbacks.generate_examples import GenerateExamplesCallback
 from halo.configs.grpo_offline import OfflineGRPOConfig, OfflineGRPOScriptArguments
 from halo.configs.parallelism_arguments import ParallelismArguments
@@ -51,6 +53,13 @@ def render_offline_grpo_row(row, tokenizer, tools_field: str | None, reasoning_e
         [("completions", completion) for completion in row["completions"]],
     )
     return row
+
+
+def _rendered_features(features: Features) -> Features:
+    features = features.copy()
+    features["prompt"] = Value("string")
+    features["completions"] = List(Value("string"))
+    return features
 
 
 def _load_kl_reference(
@@ -155,6 +164,9 @@ def main():
         ds,
         partial(render_offline_grpo_row, tokenizer=tokenizer, **template_column_kwargs(args)),
         desc="Applying chat templates",
+        # Declared as strings: message lists that load as `Json` (tool calls whose argument keys differ) keep
+        # that feature through the map, and the rendered strings would come back as lists of characters.
+        features=_rendered_features(ds["train"].features),
         **map_kwargs,
     )
 
