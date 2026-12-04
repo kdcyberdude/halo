@@ -9,7 +9,11 @@ from typing import Any, NamedTuple
 import torch
 from transformers import PreTrainedTokenizerBase
 
-from halo.data.chat_render import render_reasoning_probe, render_tool_round_probe
+from halo.data.chat_render import (
+    render_parallel_tool_calls_probe,
+    render_reasoning_probe,
+    render_tool_round_probe,
+)
 from halo.data.turn_markers import (
     TEXT_PROBE_CONVERSATIONS,
     reject_missing_response_marker,
@@ -576,26 +580,27 @@ def find_segment_closer(
 ) -> int | None:
     """The special token the chat template of ``template_owner`` (the tokenizer by default; a VLM run's processor) ends
     a segment of the model's turn with where the same turn goes on at the marker: probed on one reply rendered with its
-    reasoning, the token right before a second marker that no terminator and no other role's turn precede. ``None``
-    where the reply opens at the marker once, or that token is plain."""
+    reasoning, then on one turn with text and two tool calls (Inkling 2 writes each as its own message), the token right
+    before a second marker that no terminator and no other role's turn precede. ``None`` where every reply opens at the
+    marker once, or that token is plain."""
     owner = tokenizer if template_owner is None else template_owner
-    text = render_reasoning_probe(owner)
-    if not isinstance(text, str):
-        return None
     response_token_ids = tokenize_response_template(response_prompt_template, tokenizer)
     turn_opener = find_turn_opener(tokenizer, response_token_ids, eos_token_ids)
-    sequence = tokenizer(text, add_special_tokens=False)["input_ids"]
-    markers = _find_response_starts(sequence, response_token_ids)
     special = _special_token_ids(tokenizer)
-    for marker, following in zip(markers, markers[1:], strict=False):
-        content = marker + len(response_token_ids)
-        if (
-            following - 1 >= content
-            and sequence[following - 1] in special
-            and _first_terminator(sequence, content, following, eos_token_ids, -1) == -1
-            and _next_turn(sequence, content, following, turn_opener, response_token_ids) == following
-        ):
-            return sequence[following - 1]
+    for text in (render_reasoning_probe(owner), render_parallel_tool_calls_probe(owner)):
+        if not isinstance(text, str):
+            continue
+        sequence = tokenizer(text, add_special_tokens=False)["input_ids"]
+        markers = _find_response_starts(sequence, response_token_ids)
+        for marker, following in zip(markers, markers[1:], strict=False):
+            content = marker + len(response_token_ids)
+            if (
+                following - 1 >= content
+                and sequence[following - 1] in special
+                and _first_terminator(sequence, content, following, eos_token_ids, -1) == -1
+                and _next_turn(sequence, content, following, turn_opener, response_token_ids) == following
+            ):
+                return sequence[following - 1]
     return None
 
 

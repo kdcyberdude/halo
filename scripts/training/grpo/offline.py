@@ -1,8 +1,10 @@
 #!/usr/bin/env python
 """Distributed offline GRPO: group-relative policy optimization over pre-computed completions and rewards."""
 
+import os
 from functools import partial
 
+import torch
 from datasets import Features, List, Value
 
 from halo.callbacks.generate_examples import GenerateExamplesCallback
@@ -10,11 +12,14 @@ from halo.configs.grpo_offline import OfflineGRPOConfig, OfflineGRPOScriptArgume
 from halo.configs.parallelism_arguments import ParallelismArguments
 from halo.configs.script_arguments import ModelArguments
 from halo.data.chat_render import render_chat_template
+from halo.data.collators.offline_grpo import OfflineGRPODataCollatorWithPadding
+from halo.data.completion_spans import PADDED_SPAN_POLICY, build_training_labels, resolve_span_bounds
 from halo.data.conversation import chat_template_kwargs, reject_image_content, template_column_kwargs
 from halo.data.pipeline.coordinated_map import coordinated_map, resolve_map_num_proc
 from halo.data.pipeline.prompt_completion import render_prompt_completions
 from halo.data.pipeline.text_rows import prepare_generative_row
 from halo.data.render_columns import render_column_checks_across_ranks
+from halo.data.turn_markers import resolve_eos_token_ids
 from halo.data.vlm_detection import reject_image_columns
 from halo.entrypoints.data_setup import load_script_datasets, log_script_dataset_examples
 from halo.entrypoints.model_setup import (
@@ -33,11 +38,55 @@ from halo.entrypoints.script import (
     run_trainer,
     with_distributed_teardown,
 )
+from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.model_loading.parallel.frozen_models import load_frozen_reference_model
 from halo.model_loading.parallel.peft_setup import configure_adapter_training, wraps_in_peft_model
 from halo.runtime.collectives import barrier
 from halo.trainers.grpo.offline.offline_rules import reject_unsupported_reference_input
 from halo.trainers.grpo.offline.trainer import OfflineGRPOTrainer
+
+# Multi-turn completions (agent episodes) hold tool outputs between the policy's turns. With this set to the template's
+# assistant marker (Inkling 2: "<|message_model|>"), the loss covers only the assistant spans; tool tokens stay context.
+ASSISTANT_MARKER_ENV = "OFFLINE_GRPO_ASSISTANT_MARKER"
+
+
+class AssistantSpanCollator(OfflineGRPODataCollatorWithPadding):
+    """Pads as the base collator, then keeps the full mask as ``completion_full_attention_mask`` (attention) and
+    narrows ``completion_attention_mask`` (the loss, token counts and sign metrics) to the assistant spans."""
+
+    def __init__(self, pad_token_id: int, tokenizer, marker: str):
+        super().__init__(pad_token_id=pad_token_id)
+        self.tokenizer, self.marker = tokenizer, marker
+        self.eos_token_ids = resolve_eos_token_ids(tokenizer)
+        # A turn written in segments (Inkling 2 closes its text and each tool call but the last with a message end)
+        # trains whole only with the template's segment closer.
+        self.span_bounds = resolve_span_bounds(tokenizer, marker, self.eos_token_ids)
+
+    def __call__(self, features):
+        batch = super().__call__(features)
+        attention = batch["completion_attention_mask"]
+        labels = build_training_labels(
+            batch["completion_input_ids"],
+            self.tokenizer,
+            self.marker,
+            True,
+            attention_mask=attention,
+            eos_token_ids=self.eos_token_ids,
+            span_policy=PADDED_SPAN_POLICY,
+            span_bounds=self.span_bounds,
+        )
+        batch["completion_full_attention_mask"] = attention
+        batch["completion_attention_mask"] = (labels != LABEL_IGNORE_INDEX).to(attention.dtype)
+        return batch
+
+
+class AssistantSpanOfflineGRPOTrainer(OfflineGRPOTrainer):
+    """Attends over the whole completion while the loss reads the assistant-span mask the collator leaves."""
+
+    @staticmethod
+    def _joined_rows(batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor, int]:
+        full = batch.get("completion_full_attention_mask")
+        return OfflineGRPOTrainer._joined_rows(batch if full is None else {**batch, "completion_attention_mask": full})
 
 
 def render_offline_grpo_row(row, tokenizer, tools_field: str | None, reasoning_effort_field: str | None):
@@ -208,7 +257,10 @@ def main():
     barrier()
 
     export_processor = load_export_processor(model_config, args, tokenizer)
-    trainer = OfflineGRPOTrainer(
+    marker = os.environ.get(ASSISTANT_MARKER_ENV)
+    if marker and parallelism_config.is_cp_mode:
+        raise ValueError(f"{ASSISTANT_MARKER_ENV} masks the padded (non-CP) layout only; unset it or run without CP.")
+    trainer = (AssistantSpanOfflineGRPOTrainer if marker else OfflineGRPOTrainer)(
         model=model,
         args=offline_grpo_config,
         train_dataset=train_dataset,
@@ -220,6 +272,8 @@ def main():
         resume_checkpoint=context.resume_checkpoint,
         **distributed_trainer_kwargs(args, parallelism_config, dataset_presharded=dataset_presharded),
     )
+    if marker:
+        trainer.data_collator = AssistantSpanCollator(trainer.padding_value, tokenizer, marker)
     trainer.export_processing_class = export_processor
     run_trainer(trainer, context, method_name="Offline GRPO")
 

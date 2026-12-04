@@ -156,6 +156,22 @@ def render_tool_round_probe(template_owner: Any, arguments: Any, *, with_tools: 
     return _render_probe(template_owner, conversation, with_tools=with_tools)
 
 
+def render_parallel_tool_calls_probe(template_owner: Any) -> str | None:
+    """The chat template's text for a user turn, one assistant turn with text and two calls of the probe tool, and
+    their replies; ``None`` where it raises. ``template_owner`` is the tokenizer or processor whose template renders the
+    rows."""
+    calls = [
+        {"type": "function", "id": f"call_{index}", "function": {"name": "probe", "arguments": {"value": str(index)}}}
+        for index in range(2)
+    ]
+    conversation = [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "a", "tool_calls": calls},
+        *({"role": "tool", "tool_call_id": call["id"], "content": "r"} for call in calls),
+    ]
+    return _render_probe(template_owner, conversation, with_tools=True)
+
+
 def render_reasoning_probe(template_owner: Any) -> str | None:
     """The chat template's text for a user turn and one reply carrying its reasoning (``reasoning_content``) beside its
     answer; ``None`` where it raises. ``template_owner`` is the tokenizer or processor whose template renders the

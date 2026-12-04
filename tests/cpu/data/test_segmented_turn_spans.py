@@ -17,7 +17,7 @@ from halo.data.completion_spans import (
     resolve_completion_spans,
     resolve_span_bounds,
 )
-from tests.common.models import GPT_OSS_20B
+from tests.common.models import GPT_OSS_20B, INKLING_SMALL
 from tests.common.repo import REPO_ROOT
 from tests.common.tiny_models import word_level_tokenizer
 from tests.common.tokenizers import load_cached_tokenizer, resolve_cached_eos_token_ids
@@ -193,3 +193,31 @@ def test_gpt_oss_trains_the_last_turns_analysis_under_the_turn_marker():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def test_inkling2_trains_every_message_of_a_parallel_tool_call_turn():
+    """Inkling 2 writes a turn's text and each tool call as its own message closed by ``<|end_message|>`` and ends the
+    turn once: every message of the turn trains, and the tool replies after it do not."""
+    tokenizer = load_cached_tokenizer(INKLING_SMALL)
+    marker = "<|message_model|>"
+    eos = resolve_cached_eos_token_ids(INKLING_SMALL, tokenizer)
+    bounds = resolve_span_bounds(tokenizer, marker, eos)
+    assert bounds.segment_closer == tokenizer.convert_tokens_to_ids("<|end_message|>")
+    calls = [
+        {"type": "function", "id": f"c{i}", "function": {"name": "probe", "arguments": {"value": f"v{i}"}}}
+        for i in range(3)
+    ]
+    conversation = [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "plan", "tool_calls": calls},
+        *({"role": "tool", "tool_call_id": c["id"], "content": f"reply{i}"} for i, c in enumerate(calls)),
+        {"role": "assistant", "content": "answer"},
+    ]
+    ids = tokenizer(tokenizer.apply_chat_template(conversation, tokenize=False), add_special_tokens=False)["input_ids"]
+    starts, ends = resolve_completion_spans(
+        ids, tokenizer.encode(marker, add_special_tokens=False), eos, span_bounds=bounds, **PADDED_SPAN_POLICY
+    )
+    trained = "".join(tokenizer.decode(ids[s : e + 1]) for s, e in zip(starts, ends, strict=True) if e != -1)
+    for piece in ("plan", "v0", "v1", "v2", "answer"):
+        assert piece in trained
+    assert "reply" not in trained
