@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}{{ co.name }}{% endblock %}
+{% block content %}<h1>{{ co.name }}</h1><p>{{ co.about }}</p><p>Industry: <b id="industry">{{ co.industry }}</b> · <span id="followers">{{ co.followers }}</span> followers · {{ staff }} people on LinkUp</p>
+<button id="follow-btn" onclick="follow()">{{ 'Unfollow' if following else 'Follow' }}</button>
+<script>async function follow(){const b=document.getElementById('follow-btn');const j=await api('/api/companies/{{ co.id }}/follow',{follow:b.textContent==='Follow'});
+if(j){b.textContent=j.following?'Unfollow':'Follow';document.getElementById('followers').textContent=j.followers;}}</script>{% endblock %}

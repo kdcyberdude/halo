@@ -1,0 +1,9 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}{{ folder|capitalize }}{% endblock %}
+{% block content %}<div style="display:flex;gap:24px"><nav id="sidebar" style="min-width:140px">
+<p><a href="/" id="folder-inbox">Inbox</a> ({{ unread }})<br><a href="/?folder=snoozed">Snoozed</a><br><a href="/?folder=archive">Archive</a><br><a href="/?folder=trash">Trash</a></p>
+<p>Labels:<br>{% for l in labels %}<a href="/?label={{ l }}" class="label-link">{{ l }}</a><br>{% endfor %}</p></nav>
+<div><h1>{{ folder|capitalize }}{% if label %} · {{ label }}{% endif %}</h1>{{ search(q, "Search mail") }}
+<table id="messages"><tr><th>From</th><th>Subject</th><th>Label</th><th>Date</th></tr>
+{% for m in rows %}<tr class="msg{{ '' if m.is_read else ' unread' }}" id="msg-{{ m.id }}"><td>{{ m.sender_name }} <span class="muted">&lt;{{ m.sender_email }}&gt;</span></td>
+<td><a href="/m/{{ m.id }}">{{ '' if m.is_read else '● ' }}{{ m.subject }}</a></td><td>{{ m.label }}</td><td>{{ m.when }}</td></tr>{% else %}<tr><td colspan="4">No conversations.</td></tr>{% endfor %}</table>
+{{ pagination(pager) }}<p class="muted">Today is {{ today }}.</p></div></div>{% endblock %}

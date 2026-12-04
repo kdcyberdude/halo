@@ -95,3 +95,107 @@ def extend(seed: int, d: dict) -> dict:
                             "status": r.choice(STATUSES), "total": round(total, 2),
                             "created": str(date(2026, 1, 1) + timedelta(days=r.randint(0, 320)))})
     return d
+
+
+# ------------------------------------------------------------------------------------------ RecallBench v2
+SCHEMA_V2 = """
+CREATE TABLE site_meta(version INTEGER);
+ALTER TABLE reviews ADD COLUMN status TEXT DEFAULT 'approved';
+ALTER TABLE reviews ADD COLUMN created TEXT DEFAULT '';
+ALTER TABLE orders ADD COLUMN ship_street TEXT DEFAULT '';
+ALTER TABLE orders ADD COLUMN ship_city TEXT DEFAULT '';
+ALTER TABLE orders ADD COLUMN ship_postcode TEXT DEFAULT '';
+CREATE TABLE shipments(id INTEGER PRIMARY KEY, order_id INTEGER, carrier TEXT, tracking TEXT, created TEXT);
+"""
+STREETS = "Oak Maple Birch Cedar Elm Harbor Mill Station Park River Willow Union".split()
+LOOKALIKE = ["Care Kit", "Gift Box", "Hanger", "Repair Patch", "Display Stand"]
+REVIEW_POS = ["Very comfortable and well made.", "Great gift for my sister.", "Exactly as pictured, love it.",
+              "Comfortable enough for daily use.", "Sturdy and looks great.", "Arrived early, great value."]
+REVIEW_NEG = ["Disappointed, it broke after a week.", "Smaller than expected and feels cheap.",
+              "Requested a refund, the seams came apart.", "Color faded after one wash, disappointed.",
+              "Broke on day two. Asking for a refund.", "Not as described, very disappointed."]
+SPAM = ["Check my profile for cheap deals!!!", "Best prices at my store, link in bio", "Click here for a free gift card"]
+
+
+def _address(r):
+    return (f"{r.randint(10, 9899)} {r.choice(STREETS)} {r.choice(['Street', 'Avenue', 'Lane', 'Road'])}",
+            r.choice(CITIES), f"{r.randint(10000, 99999)}")
+
+
+def extend_v2(seed: int, d: dict) -> dict:
+    """v2 data on top of v1: 140 more products (incl. look-alike accessories such as "Hoodie Care Kit"), shipping
+    addresses on every order, 60 more open orders for 8 frequent buyers (+ look-alike customer names), review
+    moderation (status, ~260 more reviews incl. 3 spam authors with look-alike names) and planted low-stock counts."""
+    r = Random(f"shop:{seed}:v2")
+    d = {k: [dict(x) for x in v] for k, v in d.items()}
+    d["site_meta"] = [{"version": 2}]
+    taken = {p["name"] for p in d["products"]}
+
+    def product():
+        c = r.choice(list(NOUN))
+        return f"{r.choice(ADJ)} {r.choice(MATERIAL)} {r.choice(NOUN[c])}", c
+    names = unique(r, product, 110, {(n, None) for n in taken})
+    names = [(n, c) for n, c in names if n not in taken][:110]
+    nouns = [n for ns in NOUN.values() for n in ns]
+    look = unique(r, lambda: (f"{r.choice(ADJ)} {r.choice(nouns)} {r.choice(LOOKALIKE)}", "Accessories"), 30, {(n, None) for n in taken})
+    skus = unique(r, lambda: f"{r.choice('ABCDEFGHJKMNPRSTW')}{r.choice('ABCDEFGHJKMNPRSTW')}-{r.randint(1000, 9999)}",
+                  len(names) + len(look), {p["sku"] for p in d["products"]})
+    n0 = len(d["products"])
+    for i, (n, c) in enumerate(names + look):
+        d["products"].append({"id": n0 + i + 1, "sku": skus[i], "name": n, "category": c, "price": round(r.uniform(6, 240), 2),
+                              "stock": r.randint(0, 45) if r.random() < 0.3 else r.randint(46, 250),
+                              "enabled": int(r.random() > 0.08), "description": f"A {n.lower()} from our {c.lower()} line."})
+    for qty in r.sample(range(3, 40), 6):  # "products that have N units left": a few N values shared by 4-8 products
+        for p in r.sample(d["products"], r.randint(4, 8)):
+            p["stock"] = qty
+    # customers: look-alike names of the frequent buyers
+    counts = {}
+    for o in d["orders"]:
+        counts[o["customer_id"]] = counts.get(o["customer_id"], 0) + 1
+    heavy = sorted(counts, key=lambda k: (-counts[k], k))[:8]
+    cust = {c["id"]: c for c in d["customers"]}
+    have = {c["name"] for c in d["customers"]}
+    for cid in heavy:
+        first, last = cust[cid]["name"].split()
+        for n in (f"{first} {r.choice(LAST)}", f"{r.choice(FIRST)} {last}"):
+            if n not in have:
+                have.add(n)
+                d["customers"].append({"id": len(d["customers"]) + 1, "name": n,
+                                       "email": f"{n.split()[0].lower()}.{n.split()[1].lower()}@example.com",
+                                       "city": r.choice(CITIES), "grp": r.choice(["General", "Wholesale", "Retailer"])})
+    oid = max(o["id"] for o in d["orders"])
+    for _ in range(60):
+        oid += 1
+        total = 0.0
+        for p in r.sample(d["products"], r.randint(1, 3)):
+            q = r.randint(1, 4)
+            d["order_items"].append({"order_id": oid, "product_id": p["id"], "qty": q, "price": p["price"]})
+            total += q * p["price"]
+        d["orders"].append({"id": oid, "customer_id": r.choice(heavy) if r.random() < 0.7 else r.choice(d["customers"])["id"],
+                            "status": r.choice(["pending", "pending", "processing", "complete", "canceled"]),
+                            "total": round(total, 2), "created": str(date(2026, 1, 1) + timedelta(days=r.randint(0, 330)))})
+    for o in d["orders"]:
+        o["ship_street"], o["ship_city"], o["ship_postcode"] = _address(r)
+    d["shipments"] = [{"order_id": o["id"], "carrier": r.choice(["UPS", "DHL", "FedEx"]), "tracking": f"{r.randint(10**9, 10**10 - 1)}",
+                       "created": o["created"]} for o in d["orders"] if o["status"] == "complete" and r.random() < 0.3]
+    # reviews: all existing ones approved; new ones pending/approved, some negative, 3 spam authors + look-alikes
+    for x in d["reviews"]:
+        x["status"], x["created"] = "approved", "2026-06-01"
+    cnames = [c["name"] for c in d["customers"]]
+    spammers = unique(r, lambda: f"{r.choice(FIRST)} {r.choice(LAST)}", 3, set(cnames))
+    twins = [f"{s.split()[0]} {s.split()[1][:-1] if len(s.split()[1]) > 4 else s.split()[1] + 's'}" for s in spammers]
+
+    def review(author, rating, body, status):
+        p = r.choice(d["products"])
+        d["reviews"].append({"product_id": p["id"], "user_id": None, "author": author, "rating": rating, "body": body,
+                             "status": status, "created": str(date(2026, 9, 1) + timedelta(days=r.randint(0, 90)))})
+    for _ in range(200):
+        neg = r.random() < 0.35
+        review(r.choice(cnames), r.choice([1, 2]) if neg else r.choice([4, 5]), r.choice(REVIEW_NEG if neg else REVIEW_POS),
+               "pending" if r.random() < 0.45 else "approved")
+    for s, t in zip(spammers, twins):
+        for _ in range(r.randint(5, 12)):
+            review(s, r.choice([1, 5]), r.choice(SPAM), r.choice(["pending", "approved"]))
+        for _ in range(r.randint(2, 4)):
+            review(t, r.choice([4, 5]), r.choice(REVIEW_POS), "approved")
+    return d

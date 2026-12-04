@@ -1,0 +1,12 @@
+{% extends "layout.html" %}{% block title %}{{ m.subject }}{% endblock %}
+{% block content %}<p><a href="/">« Back to Inbox</a></p><h1 id="subject">{{ m.subject }}</h1>
+<p>From: <b id="sender">{{ m.sender_name }}</b> &lt;<span id="sender-email">{{ m.sender_email }}</span>&gt; · <span id="received">{{ m.received }}</span>{% if m.label %} · label <b>{{ m.label }}</b>{% endif %} · in {{ m.folder }}{% if m.snoozed_until and m.snoozed_until > today %} (snoozed until {{ m.snoozed_until }}){% endif %}</p>
+<div class="card" id="body">{{ m.body }}</div>
+<p>{% if m.folder != 'archive' %}<form class="inline" method="post" action="/m/{{ m.id }}/archive"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="archive-btn">Archive</button></form>{% endif %}
+{% if m.folder != 'trash' %}<form class="inline" method="post" action="/m/{{ m.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="delete-btn">Delete</button></form>{% endif %}
+{% if m.folder != 'inbox' %}<form class="inline" method="post" action="/m/{{ m.id }}/inbox"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="inbox-btn">Move to Inbox</button></form>{% endif %}
+<button id="read-btn" onclick="toggleRead()">{{ 'Mark as unread' if m.is_read else 'Mark as read' }}</button></p>
+<p><label style="display:inline">Snooze until <input type="date" id="snooze-date" min="{{ today }}"></label> <button id="snooze-btn" onclick="snooze()">Snooze</button></p>
+<script>let isRead={{ 'true' if m.is_read else 'false' }};
+async function toggleRead(){const j=await api('/api/messages/{{ m.id }}/read',{read:!isRead});if(j){isRead=j.read;document.getElementById('read-btn').textContent=isRead?'Mark as unread':'Mark as read';}}
+async function snooze(){await api('/api/messages/{{ m.id }}/snooze',{until:document.getElementById('snooze-date').value});}</script>{% endblock %}

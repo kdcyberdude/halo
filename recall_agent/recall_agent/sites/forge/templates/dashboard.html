@@ -1,4 +1,5 @@
 {% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Projects{% endblock %}
-{% block content %}<h1>Projects</h1>{{ search(q, "Filter by name") }}
-<table><tr><th>Project</th><th>Owner</th><th>Visibility</th><th>Open issues</th></tr>{% for p in rows %}
-<tr><td><a href="/projects/{{ p.id }}">{{ p.name }}</a></td><td>{{ p.owner }}</td><td>{{ p.visibility }}</td><td>{{ p.open_issues }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}
+{% block content %}<h1>Projects</h1>{{ search(q, "Filter by name") }}{% if site.v2 %}
+<p id="sort-links">Sort: <a href="?{{ 'q=' ~ q ~ '&' if q }}sort=name">Name</a> · <a href="?{{ 'q=' ~ q ~ '&' if q }}sort=stars" id="sort-stars">Most stars</a></p>{% endif %}
+<table><tr><th>Project</th><th>Owner</th><th>Visibility</th><th>Open issues</th>{% if site.v2 %}<th>Stars</th>{% endif %}</tr>{% for p in rows %}
+<tr><td><a href="/projects/{{ p.id }}">{{ p.name }}</a></td><td>{{ p.owner }}</td><td>{{ p.visibility }}</td><td>{{ p.open_issues }}</td>{% if site.v2 %}<td class="stars">{{ p.stars }}</td>{% endif %}</tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

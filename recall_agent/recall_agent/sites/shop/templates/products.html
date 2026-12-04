@@ -1,6 +1,7 @@
 {% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Products{% endblock %}
 {% block content %}<h1>Products</h1>{{ search(q, "Search by name or SKU") }}
 {% if cats is defined %}<p id="category-filter">Category: <a href="?">All</a>{% for c in cats %} · <a href="?category={{ c }}">{{ c }}</a>{% endfor %}{% if category %} <span class="muted">(showing {{ category }})</span>{% endif %}</p>{% endif %}
+{% if site.v2 %}<p id="sort-links">Sort: <a href="?{{ 'category=' ~ category ~ '&' if category }}{{ 'q=' ~ q ~ '&' if q }}sort=id">ID</a> · <a href="?{{ 'category=' ~ category ~ '&' if category }}{{ 'q=' ~ q ~ '&' if q }}sort=qty" id="sort-qty">Quantity (lowest first)</a></p>{% endif %}
 <table><tr><th>ID</th><th>SKU</th><th>Name</th>{% if cats is defined %}<th>Category</th>{% endif %}<th>Price</th><th>Quantity</th><th>Status</th><th></th></tr>
 {% for p in rows %}<tr id="product-{{ p.id }}"><td>{{ p.id }}</td><td>{{ p.sku }}</td><td>{{ p.name }}</td>{% if cats is defined %}<td>{{ p.category }}</td>{% endif %}<td>${{ '%.2f'|format(p.price) }}</td>
 <td><input id="stock-{{ p.id }}" type="number" value="{{ p.stock }}" size="5" aria-label="Quantity for {{ p.sku }}"> <button onclick="api('/admin/api/products/{{ p.id }}/stock',{qty:Number(document.getElementById('stock-{{ p.id }}').value)})">Update Qty</button></td>

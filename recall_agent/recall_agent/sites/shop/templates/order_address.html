@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}Order #{{ o.id }} address{% endblock %}
+{% block content %}<h1>Edit shipping address · Order #{{ o.id }}</h1><p class="muted">Customer: {{ o.customer }} · status {{ o.status }}</p>
+<form method="post" action="/admin/orders/{{ o.id }}/address"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Street address <input name="street" value="{{ o.ship_street }}" size="50"></label>
+<label>City <input name="city" value="{{ o.ship_city }}"></label>
+<label>Postcode <input name="postcode" value="{{ o.ship_postcode }}"></label>
+<button type="submit">Save address</button></form>
+<p><a href="/admin/orders/{{ o.id }}">Back to order</a></p>{% endblock %}

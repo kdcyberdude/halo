@@ -203,4 +203,75 @@ def create_app(db_path: str):
             c.execute("UPDATE users SET headline=?, city=? WHERE id=?", (f.get("headline") or me["headline"], f.get("city") or me["city"], me["id"]))
         return s.redirect(request, f"/people/{me['id']}", "Profile updated")
 
+    if s.v2:
+        s.nav = s.nav + [("Companies", "/companies"), ("Security", "/settings/security")]
+        _v2_routes(s)
     return app
+
+
+def _v2_routes(s: Site) -> None:
+    """RecallBench v2: company directory with follow, and security verifications confirmed by an emailed code."""
+    app = s.app
+
+    @app.get("/companies")
+    def companies(request: Request, q: str = "", industry: str = ""):
+        me = s.user(request)
+        where, args = ["1=1"], [me["id"]]
+        if q:
+            where.append("name LIKE ?")
+            args.append(f"%{q}%")
+        if industry:
+            where.append("industry=?")
+            args.append(industry)
+        with s.db() as c:
+            rows, pager = s.paginate(request, c, "SELECT co.*, EXISTS(SELECT 1 FROM company_follows f WHERE f.company_id=co.id "
+                                     f"AND f.user_id=?) AS following FROM companies co WHERE {' AND '.join(where)} ORDER BY name",
+                                     args, 10)
+            inds = [x[0] for x in c.execute("SELECT DISTINCT industry FROM companies ORDER BY 1")]
+        return s.render(request, "companies.html", rows=rows, pager=pager, q=q, industry=industry, inds=inds)
+
+    @app.get("/companies/{cid}")
+    def company(request: Request, cid: int):
+        me = s.user(request)
+        with s.db() as c:
+            co = one(c, "SELECT * FROM companies WHERE id=?", (cid,))
+            following = c.execute("SELECT 1 FROM company_follows WHERE user_id=? AND company_id=?", (me["id"], cid)).fetchone()
+            staff = c.execute("SELECT COUNT(*) FROM users WHERE company=?", (co["name"],)).fetchone()[0]
+        return s.render(request, "company.html", co=co, following=following is not None, staff=staff)
+
+    @app.post("/api/companies/{cid}/follow")
+    async def company_follow(request: Request, cid: int):
+        me = s.user(request)
+        want = bool((await s.json(request)).get("follow", True))
+        with s.db() as c:
+            co = one(c, "SELECT * FROM companies WHERE id=?", (cid,))
+            has = c.execute("SELECT 1 FROM company_follows WHERE user_id=? AND company_id=?", (me["id"], cid)).fetchone()
+            if want and not has:
+                c.execute("INSERT INTO company_follows VALUES(?,?)", (me["id"], cid))
+                c.execute("UPDATE companies SET followers=followers+1 WHERE id=?", (cid,))
+            elif not want and has:
+                c.execute("DELETE FROM company_follows WHERE user_id=? AND company_id=?", (me["id"], cid))
+                c.execute("UPDATE companies SET followers=followers-1 WHERE id=?", (cid,))
+            n = c.execute("SELECT followers FROM companies WHERE id=?", (cid,)).fetchone()[0]
+        return s.ok(f"{'Following' if want else 'Unfollowed'} {co['name']}", following=want, followers=n)
+
+    @app.get("/settings/security")
+    def security(request: Request):
+        me = s.user(request)
+        with s.db() as c:
+            rows = c.execute("SELECT id, purpose, detail, status, requested FROM verifications WHERE user_id=? ORDER BY id",
+                             (me["id"],)).fetchall()
+        return s.render(request, "security.html", rows=rows)
+
+    @app.post("/settings/security/verify")
+    async def verify(request: Request):
+        me = s.user(request)
+        f = await s.form(request)
+        with s.db() as c:
+            v = c.execute("SELECT * FROM verifications WHERE id=? AND user_id=?", (f.get("verification_id") or 0, me["id"])).fetchone()
+            if not v or v["status"] != "pending":
+                return s.redirect(request, "/settings/security", "No pending request to verify", err=True)
+            if f.get("code", "").replace(" ", "") != v["code"]:
+                return s.redirect(request, "/settings/security", "Invalid or expired code", err=True)
+            c.execute("UPDATE verifications SET status='verified' WHERE id=?", (v["id"],))
+        return s.redirect(request, "/settings/security", f"Verified: {v['purpose']}")

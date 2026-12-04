@@ -218,6 +218,9 @@ def _db_path(task: Task, site_handles) -> str:
 
 def grade(task: Task, site_handles, agent_answer: str | None = None) -> GradeResult:
     t = TEMPLATES[task.template_id]
+    if t.version == 2:  # v2: DB state diff of every site in the episode against its seeded template (tasks/v2.py)
+        from .v2 import grade_v2
+        return grade_v2(task, site_handles, agent_answer)
     c = sqlite3.connect(_db_path(task, site_handles))
     c.row_factory = sqlite3.Row
     try:

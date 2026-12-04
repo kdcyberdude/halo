@@ -1,5 +1,8 @@
 {% extends "layout.html" %}{% block title %}{{ p.title }}{% endblock %}
-{% block content %}{% include "_post.html" %}
+{% block content %}{% include "_post.html" %}{% if site.v2 %}
+<p class="card" id="forum-box">Posted in <a href="/f/{{ p.forum }}">f/{{ p.forum }}</a> <button id="subscribe-btn" onclick="sub()">{{ 'Unsubscribe' if subscribed else 'Subscribe' }}</button></p>
+<script>async function sub(){const b=document.getElementById('subscribe-btn');const j=await api('/api/forums/{{ p.forum_id }}/subscribe',{subscribe:b.textContent==='Subscribe'});
+if(j){b.textContent=j.subscribed?'Unsubscribe':'Subscribe';}}</script>{% endif %}
 <h2>{{ comments|length }} comments</h2>
 <form method="post" action="/posts/{{ p.id }}/comments" id="comment-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
 <label>Add a comment <textarea name="body"></textarea></label><button type="submit">Post comment</button></form>

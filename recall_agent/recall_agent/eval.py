@@ -45,7 +45,7 @@ async def record_sibling(task, pool: BrowserPool) -> list[dict]:
         s = await pool.new_session(ep.handle.login_cookies())
         rec = Recorder({k: v.base_url for k, v in ep.handles.items()}).attach(s.context)
         await _maybe(oracle.run(sib, s.page, base_url=ep.handle.base_url))
-        cards = await rec.build_cards(slots=sib.params, note=sib.intent)
+        cards = await rec.build_cards(note=sib.intent)  # slot-less inference, as in real use
         await s.close()
         return cards
     finally:
@@ -86,7 +86,7 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
             timeout=args.episode_timeout)
         r.pop("finished")
         row.update(r)
-        store.add(await rec.build_cards(slots=task.params, note=task.intent))  # recording is always on
+        store.add(await rec.build_cards(note=task.intent))  # recording is always on; no task slots, as in real use
         g = await _maybe(grade(task, hs, r["answer"]))
         row["success"], row["grade_detail"] = bool(g.success), g.detail
     except Exception as e:

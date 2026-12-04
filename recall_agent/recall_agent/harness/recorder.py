@@ -8,7 +8,9 @@ import math
 import re
 import sqlite3
 import time
-from collections import Counter
+from collections import Counter, defaultdict
+from functools import lru_cache
+from html.parser import HTMLParser
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from playwright.async_api import BrowserContext, Request
@@ -37,8 +39,111 @@ def _singular(seg: str) -> str:
     return seg[:-1] if seg.endswith("s") and len(seg) > 3 else seg
 
 
-def _templ(path: str, by_val: dict) -> str:
-    return "/".join("{%s}" % by_val[s] if s in by_val else "{id}" if ID_RE.match(s) else s for s in path.split("/"))
+def _templ(path: str, by_val: dict, by_pos: dict | None = None) -> str:
+    """Template a related path (redirect, referring page): a segment equal to the request's path param at the same
+    position gets that param's name, then any value match, then bare ids become {id}."""
+    by_pos = by_pos or {}
+    return "/".join("{%s}" % by_pos[i][1] if i in by_pos and by_pos[i][0] == s else "{%s}" % by_val[s] if s in by_val
+                    else "{id}" if ID_RE.match(s) else s for i, s in enumerate(path.split("/")))
+
+
+ID_NAME_RE = re.compile(r"(^|[_\-.])ids?$", re.I)
+CAMEL_ID_RE = re.compile(r"[a-z]Ids?$")
+GRAPHQL_KEYS = {"operationName", "query", "extensions"}  # protocol fields: sent as recorded unless overridden
+
+
+def _is_id_name(k: str) -> bool:
+    return bool(ID_NAME_RE.search(k) or CAMEL_ID_RE.search(k))
+
+
+def _sval(v) -> str:
+    return v if isinstance(v, str) else json.dumps(v, sort_keys=True)
+
+
+class _Controls(HTMLParser):
+    """One HTML page: its forms (action, method, default value per field), every prefilled control value, and the
+    link paths outside <header>/<nav> (entity links, used to tell slugs from fixed path words)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.forms: list[dict] = []
+        self.values: set[str] = set()
+        self.hrefs: set[tuple] = set()
+        self._form = self._select = self._opt = self._ta = None
+        self._chrome = 0
+
+    def _set(self, name, v):
+        if v:
+            self.values.add(v)
+        if self._form is not None and name:
+            self._form["fields"].setdefault(name, v)
+
+    def _close_opt(self):
+        o, s = self._opt, self._select
+        v = o["value"] if o["value"] is not None else o["text"].strip()
+        if s["first"] is None:
+            s["first"] = v
+        if o["selected"] and s["sel"] is None:
+            s["sel"] = v
+        self._opt = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("header", "nav"):
+            self._chrome += 1
+        elif tag == "a" and a.get("href") and not self._chrome:
+            p = urlsplit(a["href"]).path
+            if p.startswith("/"):
+                self.hrefs.add(tuple(unquote(s) for s in p.split("/")))
+        elif tag == "form":
+            self._form = {"action": a.get("action"), "method": (a.get("method") or "get").lower(), "fields": {}}
+            self.forms.append(self._form)
+        elif tag == "input":
+            t = (a.get("type") or "text").lower()
+            if t in ("submit", "button", "image", "file", "reset") or (t in ("checkbox", "radio") and "checked" not in a):
+                return
+            self._set(a.get("name"), a.get("value") or ("on" if t in ("checkbox", "radio") else ""))
+        elif tag == "select":
+            self._select = {"name": a.get("name"), "first": None, "sel": None}
+        elif tag == "option" and self._select is not None:
+            if self._opt is not None:
+                self._close_opt()
+            self._opt = {"value": a.get("value"), "text": "", "selected": "selected" in a}
+        elif tag == "textarea":
+            self._ta = {"name": a.get("name"), "text": ""}
+
+    def handle_data(self, d):
+        if self._opt is not None:
+            self._opt["text"] += d
+        if self._ta is not None:
+            self._ta["text"] += d
+
+    def handle_endtag(self, tag):
+        if tag in ("header", "nav"):
+            self._chrome = max(0, self._chrome - 1)
+        elif tag == "option" and self._opt is not None:
+            self._close_opt()
+        elif tag == "select" and self._select is not None:
+            if self._opt is not None:
+                self._close_opt()
+            s, self._select = self._select, None
+            self._set(s["name"], s["sel"] if s["sel"] is not None else (s["first"] or ""))
+        elif tag == "textarea" and self._ta is not None:
+            t, self._ta = self._ta, None
+            self._set(t["name"], t["text"])
+        elif tag == "form":
+            self._form = None
+
+
+@lru_cache(maxsize=128)
+def _scan(html: str) -> _Controls:
+    c = _Controls()
+    try:
+        c.feed(html)
+        c.close()
+    except Exception:
+        pass
+    return c
 
 
 class Recorder:
@@ -82,7 +187,7 @@ class Recorder:
                 except Exception:
                     pass
             if rt == "document" and method == "GET":
-                self.pages = (self.pages + [text])[-30:]
+                self.pages = (self.pages + [text])[-60:]
             keep = rt in ("xhr", "fetch") or (rt == "document" and (method != "GET" or urlsplit(req.url).query))
             if not keep:
                 return
@@ -117,48 +222,122 @@ class Recorder:
                     return f"cookie:{k}"
         return f'input[name="{field}"]'
 
-    async def build_cards(self, slots: dict | None = None, note: str = "") -> list[dict]:
-        """Turn the network log into endpoint cards. `slots` maps task slot names to the values used
-        in this run, so matching request fields get named/marked as task parameters."""
+    @staticmethod
+    def _parse(e: dict) -> dict:
+        u = urlsplit(e["url"])
+        ctype = e["headers"].get("content-type", "")
+        body, body_type = {}, ""
+        if e["body"]:
+            if "json" in ctype:
+                body_type = "json"
+                try:
+                    body = json.loads(e["body"])
+                except Exception:
+                    body = {}
+                body = body if isinstance(body, dict) else {}
+            elif "multipart" in ctype:
+                body_type, body = "form", _parse_multipart(e["body"])
+            else:
+                body_type, body = "form", dict(parse_qsl(e["body"], keep_blank_values=True))
+        op = None  # GraphQL operationName / JSON-RPC method: different operations on one URL are different cards
+        if body_type == "json":
+            op = next((body[k] for k in ("operationName", "method") if isinstance(body.get(k), str) and body[k]), None)
+        return {"e": e, "u": u, "segs": [unquote(s) for s in u.path.split("/")],
+                "query": parse_qsl(u.query, keep_blank_values=True), "body": body, "body_type": body_type, "op": op}
+
+    async def build_cards(self, slots: dict | None = None, note: str = "", slot_hints: bool = False) -> list[dict]:
+        """Turn the network log into endpoint cards, inferring parameters from the traffic alone (as in real use):
+        - path: id-like segments, segments that vary across recorded calls of the same endpoint, and slugs the
+          `note` names (as "f/chess", or as a word with sibling links on recorded pages) become params (always required);
+        - every query param and every form/JSON body field (minus CSRF) is a param with its type and example;
+        - a query/body param is required if it is id-named or its value varied across recorded calls (values that
+          were just the page's prefilled current value, e.g. a phone echoed by an edit form, do not count);
+        - `default` (internal, not shown): protocol fields (GraphQL operationName/query) and form defaults of
+          entity-less create/settings forms are sent as recorded when omitted; other omitted params are not sent.
+        `slot_hints=True` additionally uses `slots` (task slot name -> value used in this run) to name and require
+        matching fields, as the training harness used to. Off by default: real use has no task slots."""
         await self.flush()
-        slots = {k: str(v) for k, v in (slots or {}).items() if v is not None and str(v) != ""}
-        by_val = {v: k for k, v in slots.items()}
+        by_val = {}
+        if slot_hints:
+            by_val = {str(v): k for k, v in (slots or {}).items() if v is not None and str(v) != ""}
         cookies = {}
         if self.context is not None:
             try:
                 cookies = {c["name"]: c["value"] for c in await self.context.cookies()}
             except Exception:
                 pass
+        scans = [_scan(h) for h in self.pages if h]
+        prefilled = set().union(*(s.values for s in scans)) if scans else set()
+        hrefs = set().union(*(s.hrefs for s in scans)) if scans else set()
+        forms = [f for s in scans for f in s.forms]
+        parsed = [self._parse(e) for e in self.entries]
+
+        def literal(x, i):  # a path position that is not already a param by the id/slot rules
+            s = x["segs"][i]
+            return bool(s) and s not in by_val and not ID_RE.match(s)
+
+        def shape(x, i):  # the endpoint with position i wildcarded
+            return (x["e"]["method"], tuple("*" if j == i else "{id}" if ID_RE.match(s) else s for j, s in enumerate(x["segs"])),
+                    tuple(sorted(k for k, _ in x["query"])), tuple(sorted(x["body"])), x["op"])
+
+        def candidate(x, i):  # a word followed by an id names a collection (/contacts/{id}), never a slug
+            segs = x["segs"]
+            return literal(x, i) and not (i + 1 < len(segs) and ID_RE.match(segs[i + 1]))
+
+        def verb_like(x, i):  # a trailing plain word is usually an action (/invitations/{id}/accept)
+            return i == len(x["segs"]) - 1 and bool(re.fullmatch(r"[a-z]+", x["segs"][i]))
+
+        seen = defaultdict(set)
+        for x in parsed:
+            for i in range(len(x["segs"])):
+                if candidate(x, i):
+                    seen[shape(x, i)].add(x["segs"][i])
+
+        def slug(x, i):
+            """An id-less path segment that is a value: it varies across recorded calls of the same endpoint, or the
+            note names it (as `prev/seg`, e.g. "f/chess", or as a word with sibling links on recorded pages)."""
+            s, segs = x["segs"][i], x["segs"]
+            if not candidate(x, i):
+                return False
+            if len(seen[shape(x, i)]) >= (3 if verb_like(x, i) else 2):
+                return True
+            if len(s) < 3 or not note:
+                return False
+            if i > 1 and segs[i - 1] and re.search(rf"(?<![\w-]){re.escape(segs[i - 1] + '/' + s)}(?![\w-])", note, re.I):
+                return True
+            if verb_like(x, i) or not re.search(rf"(?<![\w-]){re.escape(s)}(?![\w-])", note, re.I):
+                return False
+            pre = tuple(segs[:i])
+            return any(len(h) > i and h[:i] == pre and h[i] and h[i] != s for h in hrefs)
+
         cards: dict[str, dict] = {}
-        for e in self.entries:
-            u = urlsplit(e["url"])
-            params, segs, prev = [], [], "item"
-            for seg in map(unquote, u.path.split("/")):
-                if seg and (seg in by_val or ID_RE.match(seg)):
-                    name = by_val.get(seg) or f"{_singular(prev)}_id"
-                    params.append({"name": name, "source": "path", "type": _type(seg), "example": seg, "required": True})
-                    segs.append("{%s}" % name)
+        values: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
+        for x in parsed:
+            e, u = x["e"], x["u"]
+            params, segs, prev, used, by_pos = [], [], "item", set(), {}
+            for i, seg in enumerate(x["segs"]):
+                if seg and seg in by_val:
+                    name = by_val[seg]
+                elif seg and ID_RE.match(seg):
+                    name = f"{_singular(prev)}_id"
+                elif seg and slug(x, i):
+                    name = f"{_singular(prev)}_slug"
                 else:
                     segs.append(seg)
                     prev = seg or prev
+                    continue
+                base, n = name, 2
+                while name in used:
+                    name, n = f"{base}_{n}", n + 1
+                used.add(name)
+                params.append({"name": name, "source": "path", "type": _type(seg), "example": seg, "required": True})
+                segs.append("{%s}" % name)
+                by_pos[i] = (seg, name)
             pattern = "/".join(segs) or "/"
             csrf = None
-            for k, v in parse_qsl(u.query, keep_blank_values=True):
+            for k, v in x["query"]:
                 params.append({"name": k, "source": "query", "type": _type(v), "example": v, "required": v in by_val})
-            ctype = e["headers"].get("content-type", "")
-            body, body_type = {}, ""
-            if e["body"]:
-                if "json" in ctype:
-                    body_type = "json"
-                    try:
-                        body = json.loads(e["body"])
-                    except Exception:
-                        body = {}
-                    body = body if isinstance(body, dict) else {}
-                elif "multipart" in ctype:
-                    body_type, body = "form", _parse_multipart(e["body"])
-                else:
-                    body_type, body = "form", dict(parse_qsl(e["body"], keep_blank_values=True))
+            body, body_type = x["body"], x["body_type"]
             for k, v in body.items():
                 if CSRF_RE.search(k):
                     csrf = {"in": "body", "field": k, "from": self._csrf_source(k, str(v), cookies)}
@@ -168,9 +347,10 @@ class Recorder:
             for h, v in e["headers"].items():
                 if CSRF_RE.search(h) and csrf is None:
                     csrf = {"in": "header", "field": h, "from": self._csrf_source(h, v, cookies)}
+            vals_by = {**{s: n for s, n in by_pos.values()}, **by_val}
             success = {"status": e["status"]}
             if e["location"]:
-                success["redirect"] = _templ(urlsplit(e["location"]).path, by_val)
+                success["redirect"] = _templ(urlsplit(e["location"]).path, vals_by, by_pos)
             if "json" in e["resp_type"]:
                 try:
                     rj = json.loads(e["resp"])
@@ -181,14 +361,51 @@ class Recorder:
                     pass
             ref = urlsplit(e["referer"]).path
             kind = "form POST" if e["kind"] == "document" and e["method"] != "GET" else ("page GET" if e["kind"] == "document" else e["kind"])
-            effect = f"{kind} from page {_templ(ref, by_val) if ref else '?'}"
+            effect = f"{kind} from page {_templ(ref, vals_by, by_pos) if ref else '?'}"
             if note:
                 effect += f'; recorded for: "{note[:160]}"'
-            cid = e["site"] + "-" + hashlib.sha1(f"{e['method']} {pattern} {sorted(p['name'] for p in params)}".encode()).hexdigest()[:6]
+            key = f"{e['method']} {pattern} {sorted(p['name'] for p in params)}" + (f" op={x['op']}" if x["op"] else "")
+            cid = e["site"] + "-" + hashlib.sha1(key.encode()).hexdigest()[:6]
+            for p in params:
+                values[cid][p["name"]].add(_sval(p["example"]))
             cards[cid] = {"id": cid, "site": e["site"], "method": e["method"], "url_pattern": pattern,
                           "origin": f"{u.scheme}://{u.netloc}", "body_type": body_type, "params": params,
                           "csrf": csrf, "effect": effect, "success": success, "page": ref}
+        for cid, c in cards.items():
+            self._mark(c, values[cid], prefilled, forms)
         return list(cards.values())
+
+    @staticmethod
+    def _mark(c: dict, values: dict[str, set], prefilled: set, forms: list[dict]) -> None:
+        """Set `required` / `default` on query and body params from what was recorded (see build_cards)."""
+        names = {p["name"]: p["example"] for p in c["params"]}
+        q = names.get("query")
+        graphql = c["body_type"] == "json" and ("operationName" in names or (
+            isinstance(q, str) and re.match(r"\s*(query|mutation|subscription|fragment)\b|\s*\{", q) is not None))
+        rpc = c["body_type"] == "json" and "jsonrpc" in names
+        protocol = (GRAPHQL_KEYS if graphql else set()) | ({"jsonrpc", "method", "id"} if rpc else set())
+        entity_free_form = (c["body_type"] == "form" and c["method"] not in ("GET", "HEAD") and "{" not in c["url_pattern"])
+        defaults = {}
+        if entity_free_form:
+            for f in forms:
+                a = f["action"] or ""
+                if f["method"] == "post" and a and urlsplit(a).path == c["url_pattern"]:
+                    for k, v in f["fields"].items():
+                        defaults.setdefault(k, v)
+        for p in c["params"]:
+            if p["source"] == "path" or p["required"]:
+                continue
+            seen, ex = values.get(p["name"], set()), _sval(p["example"])
+            if p["name"] in protocol:
+                p["default"] = p["example"]
+            elif graphql and p["name"] == "variables":
+                p["required"] = True
+            elif _is_id_name(p["name"]) and ex != "":
+                p["required"] = True
+            elif len(seen) > 1 and not seen <= prefilled:
+                p["required"] = True
+            elif len(seen) <= 1 and defaults.get(p["name"]) == ex:
+                p["default"] = p["example"]
 
 
 def render_card(c: dict) -> str:

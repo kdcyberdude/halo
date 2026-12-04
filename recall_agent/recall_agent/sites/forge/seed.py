@@ -102,3 +102,50 @@ def extend(seed: int, d: dict) -> dict:
                                 "created": str(date(2026, 1, 1) + timedelta(days=r.randint(0, 320)))})
             d["issue_labels"] += [{"issue_id": iid, "label_id": lid} for lid in r.sample(lids, r.choice([0, 1, 1, 1, 2, 2]))]
     return d
+
+
+# ------------------------------------------------------------------------------------------ RecallBench v2
+SCHEMA_V2 = """
+CREATE TABLE site_meta(version INTEGER);
+ALTER TABLE projects ADD COLUMN stars INTEGER DEFAULT 0;
+CREATE TABLE stars(user_id INTEGER, project_id INTEGER, PRIMARY KEY(user_id, project_id));
+"""
+
+
+def extend_v2(seed: int, d: dict) -> dict:
+    """v2 data on top of v1: 20 look-alike users (ada.kim -> ada.kim2 / adakim / ada.kimura-style), 30 more projects,
+    star counts on every project (distinct values) and ~6 projects you already starred."""
+    r = Random(f"forge:{seed}:v2")
+    d = {k: [dict(x) for x in v] for k, v in d.items()}
+    d["site_meta"] = [{"version": 2}]
+    taken = {u["username"] for u in d["users"]}
+    for u in r.sample(d["users"][1:], 20):
+        first, last = u["name"].split()
+        for un in (f"{first}.{last}{r.randint(2, 9)}".lower(), f"{first}{last}".lower(), f"{first}.{last}s".lower(),
+                   f"{first[0]}{last}".lower()):
+            if un not in taken:
+                taken.add(un)
+                d["users"].append({"id": len(d["users"]) + 1, "username": un, "password": PASSWORD,
+                                   "name": f"{first} {last}", "status_message": ""})
+                break
+    pnames = unique(r, lambda: f"{r.choice(WORDS)}-{r.choice(SUFFIX)}", 30, {p["name"] for p in d["projects"]})
+    for pn in pnames:
+        pid = len(d["projects"]) + 1
+        owner = r.randint(2, len(d["users"]))
+        d["projects"].append({"id": pid, "name": pn, "owner_id": owner, "visibility": r.choice(["private", "internal", "public"]),
+                              "description": f"{pn.split('-')[0].title()} {pn.split('-')[1]} service."})
+        team = {owner: "Owner"}
+        for uid in r.sample(range(2, len(d["users"]) + 1), r.randint(2, 5)):
+            team.setdefault(uid, r.choice(ROLES))
+        d["members"] += [{"project_id": pid, "user_id": u, "role": role} for u, role in team.items()]
+        for n, t in enumerate(unique(r, lambda: f"{r.choice(VERBS)} {r.choice(THINGS)}", r.randint(1, 6)), 1):
+            d["issues"].append({"id": len(d["issues"]) + 1, "project_id": pid, "number": n, "title": t,
+                                "body": f"{t}. Steps and context to follow.", "state": "open" if r.random() < 0.6 else "closed",
+                                "author_id": r.choice(list(team)), "assignee_id": None, "milestone_id": None,
+                                "created": str(date(2026, 1, 1) + timedelta(days=r.randint(0, 320)))})
+    counts = r.sample(range(0, 900), len(d["projects"]))
+    for p, n in zip(d["projects"], counts):
+        p["stars"] = n
+    mine = r.sample([p["id"] for p in d["projects"]], 6)
+    d["stars"] = [{"user_id": 1, "project_id": pid} for pid in mine]
+    return d

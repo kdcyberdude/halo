@@ -89,7 +89,9 @@ def create_app(db_path: str):
         vote = c.execute("SELECT value FROM votes WHERE user_id=? AND post_id=?", (me["id"], pid)).fetchone()
         comments = c.execute("SELECT c.*, u.username AS author FROM comments c JOIN users u ON u.id=c.author_id "
                              "WHERE post_id=? ORDER BY c.id", (pid,)).fetchall()
-        return {"p": p, "vote": vote[0] if vote else 0, "comments": comments}
+        subscribed = s.v2 and c.execute("SELECT 1 FROM subscriptions WHERE user_id=? AND forum_id=?",
+                                        (me["id"], p["forum_id"])).fetchone() is not None
+        return {"p": p, "vote": vote[0] if vote else 0, "comments": comments, "subscribed": subscribed}
 
     @app.get("/posts/{pid}")
     def post(request: Request, pid: int):

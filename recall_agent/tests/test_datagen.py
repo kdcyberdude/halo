@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from recall_agent.datagen import NUDGE, TEST_TEMPLATES, TRAIN_TEMPLATES, assert_train, clean_trajectory
-from recall_agent.datagen.build_grpo import reward
+from recall_agent.datagen import NUDGE, TEMPLATES, TEST_TEMPLATES, TRAIN_TEMPLATES, assert_train, clean_trajectory
+from recall_agent.datagen.build_grpo import build, generated_tokens, reward
 from recall_agent.datagen.build_sft import n_redundant, select
 from recall_agent.datagen.collect import done_keys, jobs_for, parse_seeds
 from recall_agent.harness.agent import SYSTEM_PROMPT
@@ -38,7 +38,8 @@ def test_train_guard_and_jobs_are_train_only():
     assert parse_seeds("100-102,7") == [100, 101, 102, 7]
     a = type("A", (), dict(condition="both", templates="", seeds="100-101", samples=2, shuffle_seed=0, limit=0))
     jobs = jobs_for(a)
-    assert len(jobs) == 2 * len(TRAIN_TEMPLATES) * 2 * 2
+    n_old = sum(TEMPLATES[k].version < 2 for k in TRAIN_TEMPLATES)  # jobs_for without --version: v0 + v1 only
+    assert len(jobs) == 2 * n_old * 2 * 2
     assert all(t.template_id in TRAIN_TEMPLATES and t.split == "train" for t, _, _ in jobs)
 
 
@@ -79,9 +80,28 @@ def test_sft_select_prefers_efficient_and_replay():
 
 
 def test_reward_and_resume_keys(tmp_path):
-    assert reward(True, 4, 1500, 0) == 0.89 and reward(False, 4, 1500, 0) == -0.11
-    assert reward(True, 100, 50000, 9) == 0.6 and reward(True, 4, 1500, 0) > reward(True, 10, 3000, 0)
+    # per assistant turn (batched replays cost one turn), per 1k generated tokens, per tool error; capped at 0.4
+    assert reward(True, 3, 500, 0) == 0.9 and reward(False, 3, 500, 0) == -0.1
+    assert reward(True, 100, 50000, 9) == 0.6 and reward(True, 3, 500, 0) > reward(True, 10, 1000, 0) == 0.68
+    assert reward(True, 4, 0, 1) == 0.83 and reward(True, 4, 0, 0, a_turn=0.1, cap=0.3) == 0.7
     p = tmp_path / "raw.jsonl"
     p.write_text(json.dumps({"task_id": "t", "condition": "cold", "sample": 0, "error": None}) + "\n"
                  + json.dumps({"task_id": "t", "condition": "warm", "sample": 0, "error": "model call failed: 500"}) + "\n")
     assert done_keys(p) == {("t", "cold", 0)}
+
+
+def test_build_grpo_turn_penalty_and_token_stats(tmp_path):
+    pytest.importorskip("transformers")
+    t = "shop.admin.cancel_order"
+    batched = _traj(("recall_lookup", {"site": "shop", "intent": "x"}), ("recall_replay", {"card_id": "a", "params": {}}), ("done", {}))
+    m = batched[:4] + [{**batched[4], "tool_calls": batched[4]["tool_calls"] * 3}] + [batched[5]] * 3 + batched[6:]
+    serial = _traj(("recall_lookup", {"site": "shop", "intent": "x"}), *[("recall_replay", {"card_id": "a", "params": {}})] * 3,
+                   ("done", {}))
+    rows = [dict(_row(m, t, "warm"), n_tool_calls=5), dict(_row(serial, t, "warm"), n_tool_calls=5)]
+    raw = tmp_path / "raw.jsonl"
+    raw.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    st = build([raw], tmp_path / "out")
+    (g,) = [json.loads(x) for x in open(tmp_path / "out" / "train.jsonl")]
+    assert st["groups"] == 1 and st["max_tokens"] == 32768 and st["seq_tokens"]["warm"]["n"] == 2
+    assert g["rewards"][0] - g["rewards"][1] >= 0.06  # same calls, two fewer turns
+    assert 0 < generated_tokens(g["completions"][0]) < 200

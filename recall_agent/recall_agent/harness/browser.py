@@ -8,11 +8,13 @@ from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
 MAX_ELEMENTS = 80
 MAX_TEXT = 2500  # chars of main text; whole snapshot stays around 1.5k tokens
+MAX_HEADER = 200  # chars of page header/nav text (e.g. "Signed in as <user>")
 
 # Tags every visible interactive element with data-ref="eN" (kept stable within one document)
-# and returns [{ref, desc}] plus trimmed main text.
+# and returns [{ref, desc}] plus trimmed main text and header text. Non-link elements also show their DOM id and
+# data-* values (e.g. `#sub-3` on a forum's Subscribe button), and submit buttons the form they post to.
 _SNAPSHOT_JS = r"""
-([maxEl, maxText]) => {
+([maxEl, maxText, maxHeader]) => {
   const sel = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[onclick],summary';
   window.__refN = window.__refN || 0;
   const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
@@ -41,16 +43,29 @@ _SNAPSHOT_JS = r"""
         d = `${t} ${el.name || ''} "${lab}"${val}`;
       }
     } else d = `button "${clip(el.innerText || el.value || el.getAttribute('aria-label') || el.title, 50)}"`;
+    if (tag !== 'a') {
+      const x = [];
+      if (el.id) x.push('#' + clip(el.id, 30));
+      for (const [k, v] of Object.entries(el.dataset)) if (k !== 'ref' && v && x.length < 3) x.push(`data-${k}=${clip(v, 24)}`);
+      if (el.form && el.type === 'submit' && (el.form.getAttribute('method') || '').toLowerCase() === 'post') {
+        try { x.push('form=POST ' + new URL(el.form.getAttribute('action') || location.href, location.href).pathname); } catch (e) {}
+      }
+      if (x.length) d += ' ' + x.join(' ');
+    }
     out.push(`[${el.dataset.ref}] ${d}`);
   }
   const main = document.querySelector('main') || document.body;
-  return {title: document.title, url: location.href, elements: out, text: clip(main ? main.innerText : '', maxText)};
+  let hdr = main === document.body ? [] : [...document.querySelectorAll('header, nav, [role=banner]')].filter(h => !main.contains(h));
+  hdr = hdr.filter(h => !hdr.some(o => o !== h && o.contains(h)));
+  const header = clip(hdr.map(h => h.innerText).join(' '), maxHeader);
+  return {title: document.title, url: location.href, header, elements: out, text: clip(main ? main.innerText : '', maxText)};
 }
 """
 
 
 def render_snapshot(s: dict) -> str:
-    return f"title: {s['title']}\nurl: {s['url']}\nelements:\n" + "\n".join(s["elements"]) + f"\ntext:\n{s['text']}"
+    header = f"header: {s['header']}\n" if s.get("header") else ""  # absent in older snapshot producers
+    return f"title: {s['title']}\nurl: {s['url']}\n{header}elements:\n" + "\n".join(s["elements"]) + f"\ntext:\n{s['text']}"
 
 
 class BrowserSession:
@@ -78,7 +93,7 @@ class BrowserSession:
         await self._settle()
         for _ in range(3):  # retry if a navigation destroys the execution context mid-evaluate
             try:
-                return render_snapshot(await self.page.evaluate(_SNAPSHOT_JS, [MAX_ELEMENTS, MAX_TEXT]))
+                return render_snapshot(await self.page.evaluate(_SNAPSHOT_JS, [MAX_ELEMENTS, MAX_TEXT, MAX_HEADER]))
             except Exception:
                 await self.page.wait_for_timeout(300)
         return f"title: ?\nurl: {self.page.url}\n(snapshot failed)"

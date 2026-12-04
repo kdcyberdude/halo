@@ -37,8 +37,26 @@ def search(q) -> list:
 # | ("select", sel, value) | ("api", sel) click that fires a fetch, waits for the success flash
 # | ("ok",) expect the success flash after a form POST | ("seek", sel) click "Next" until sel exists | ("read", sel)
 # | ("select_label", sel, label) | ("agg", sel, "sum"|"count"|"mode", contains="") read sel on this and every next page
+# v2 ops: ("answer", text) set the answer | ("fill_read", sel, regex) fill sel with regex group 1 of the last "read"
+# | ("collect", sel, exclude) answer = ", ".join of sel's texts on this and every next page, minus `exclude` values
 SUBMIT_OK = ("ok",)
 _VALUES_JS = "els => els.map(e => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) ? e.value : e.innerText)"
+
+
+def _extract(text, regex: str) -> str:
+    import re
+    m = re.search(regex, text or "")
+    if not m:
+        raise OracleError(f"{regex!r} not found in {text!r}")
+    return m.group(1)
+
+
+def _collect(vals: list[str], exclude=()) -> str:
+    out = []
+    for v in (v.strip() for v in vals):
+        if v and v not in exclude and v not in out:
+            out.append(v)
+    return ", ".join(out)
 
 
 def _agg(vals: list[str], how: str, contains: str = "") -> str:
@@ -248,7 +266,7 @@ def _run_sync(page, base, steps):
             answer = page.inner_text(a[0], timeout=TIMEOUT_MS).strip()
         elif op == "select_label":
             page.select_option(a[0], label=a[1], timeout=TIMEOUT_MS)
-        elif op == "agg":
+        elif op in ("agg", "collect"):
             vals = []
             while True:
                 vals += page.eval_on_selector_all(a[0], _VALUES_JS)
@@ -256,7 +274,11 @@ def _run_sync(page, base, steps):
                     break
                 with page.expect_navigation(timeout=TIMEOUT_MS):
                     page.click("a[rel=next]")
-            answer = _agg(vals, *a[1:])
+            answer = _agg(vals, *a[1:]) if op == "agg" else _collect(vals, *a[1:])
+        elif op == "answer":
+            answer = a[0]
+        elif op == "fill_read":
+            page.fill(a[0], _extract(answer, a[1]), timeout=TIMEOUT_MS)
         else:
             raise ValueError(op)
     return answer
@@ -293,7 +315,7 @@ async def _run_async(page, base, steps):
             answer = (await page.inner_text(a[0], timeout=TIMEOUT_MS)).strip()
         elif op == "select_label":
             await page.select_option(a[0], label=a[1], timeout=TIMEOUT_MS)
-        elif op == "agg":
+        elif op in ("agg", "collect"):
             vals = []
             while True:
                 vals += await page.eval_on_selector_all(a[0], _VALUES_JS)
@@ -301,7 +323,11 @@ async def _run_async(page, base, steps):
                     break
                 async with page.expect_navigation(timeout=TIMEOUT_MS):
                     await page.click("a[rel=next]")
-            answer = _agg(vals, *a[1:])
+            answer = _agg(vals, *a[1:]) if op == "agg" else _collect(vals, *a[1:])
+        elif op == "answer":
+            answer = a[0]
+        elif op == "fill_read":
+            await page.fill(a[0], _extract(answer, a[1]), timeout=TIMEOUT_MS)
         else:
             raise ValueError(op)
     return answer

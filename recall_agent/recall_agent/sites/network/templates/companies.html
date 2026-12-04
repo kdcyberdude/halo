@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Companies{% endblock %}
+{% block content %}<h1>Companies</h1>{{ search(q, "Search companies") }}
+<p id="industry-filter">Industry: <a href="?">All</a>{% for i in inds %} · <a href="?industry={{ i }}">{{ i }}</a>{% endfor %}{% if industry %} <span class="muted">(showing {{ industry }})</span>{% endif %}</p>
+<table><tr><th>Company</th><th>Industry</th><th>Followers</th><th></th></tr>
+{% for co in rows %}<tr><td><a href="/companies/{{ co.id }}">{{ co.name }}</a></td><td>{{ co.industry }}</td><td class="followers">{{ co.followers }}</td><td>{{ 'Following' if co.following }}</td></tr>{% else %}<tr><td colspan="4">No companies found.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

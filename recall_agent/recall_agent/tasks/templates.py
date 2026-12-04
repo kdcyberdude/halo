@@ -20,7 +20,7 @@ class Task:
     start_path: str         # relative to the site base URL
     kind: str               # "mutate" | "retrieve"
     sibling_params: dict = field(default_factory=dict)  # another instance of the same template (warm-mode recording)
-    version: int = 0        # benchmark version of the template (0: single-action tasks, 1: harder RecallBench v1)
+    version: int = 0        # benchmark version of the template (0: single-action tasks, 1: harder RecallBench v1, 2: v2)
     budget_turns: int = 30  # recommended max agent turns (model calls) for this task
 
     @property
@@ -42,6 +42,8 @@ class TaskTemplate:
     budget_turns: int = 30
     sibling_intent: str = ""  # intent for the sibling instance when it is a different (related) action; "" = intent
     sample_sibling: Callable[[dict, Random], dict] | None = None  # sampler for such a sibling; None = sample
+    source: str = ""        # v2: provenance, e.g. "WebArena-Verified intent_template_id=25" or "REAL gomail-21"
+    extra_sites: tuple = ()  # v2 cross-site tasks: other sites started in the same episode (linked from the top nav)
 
 
 TEMPLATES: dict[str, TaskTemplate] = {}

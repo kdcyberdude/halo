@@ -1,3 +1,6 @@
 {% extends "layout.html" %}{% block title %}{{ p.name }}{% endblock %}
-{% block content %}<h1>{{ p.name }}</h1>{% include "_tabs.html" %}<p>{{ p.description }}</p>
+{% block content %}<h1>{{ p.name }}</h1>{% include "_tabs.html" %}<p>{{ p.description }}</p>{% if site.v2 %}
+<p><button id="star-btn" onclick="star()">{{ 'Unstar' if starred else 'Star' }}</button> <span id="star-count">{{ p.stars }}</span> stars</p>
+<script>async function star(){const b=document.getElementById('star-btn');const j=await api('/api/projects/{{ p.id }}/star',{star:b.textContent==='Star'});
+if(j){b.textContent=j.starred?'Unstar':'Star';document.getElementById('star-count').textContent=j.stars;}}</script>{% endif %}
 <p>Visibility: {{ p.visibility }} · {{ counts.get('open', 0) }} open issues</p>{% endblock %}

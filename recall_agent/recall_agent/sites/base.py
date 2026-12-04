@@ -37,6 +37,9 @@ class Site:
     def __init__(self, name: str, title: str, db_path: str, template_dir: Path, nav: list[tuple[str, str]]):
         self.name, self.title, self.db_path, self.nav = name, title, db_path, nav
         self.cookie = f"{name}_session"
+        c = sqlite3.connect(db_path)  # v2 DBs carry a site_meta table; v2-only UI and routes are gated on this flag
+        self.v2 = c.execute("SELECT 1 FROM sqlite_master WHERE name='site_meta'").fetchone() is not None
+        c.close()
         self.env = Environment(
             loader=ChoiceLoader([FileSystemLoader(template_dir), FileSystemLoader(SHARED_TEMPLATES)]),
             autoescape=select_autoescape(default=True),

@@ -96,3 +96,47 @@ def extend(seed: int, d: dict) -> dict:
             taken.add(title)
             post(fid, u, title, r.randint(0, 120))
     return d
+
+
+# ------------------------------------------------------------------------------------------ RecallBench v2
+SCHEMA_V2 = "CREATE TABLE site_meta(version INTEGER);"
+
+
+def extend_v2(seed: int, d: dict) -> dict:
+    """v2 data on top of v1: a look-alike twin for each prolific poster (amber_park12 -> amber_park121 / amber_parks12)
+    who posts 3-6 times in the same forums, plus more of your own posts in the busy forums."""
+    r = Random(f"forum:{seed}:v2")
+    d = {k: [dict(x) for x in v] for k, v in d.items()}
+    d["site_meta"] = [{"version": 2}]
+    n_posts = {}
+    for p in d["posts"]:
+        n_posts[p["author_id"]] = n_posts.get(p["author_id"], 0) + 1
+    heavy = sorted((u for u in n_posts if u != 1 and n_posts[u] >= 6), key=lambda u: (-n_posts[u], u))[:12]
+    taken = {u["username"] for u in d["users"]}
+    titles = {p["title"] for p in d["posts"]}
+    t0 = datetime(2026, 11, 1)
+    fname = {f["id"]: f["name"] for f in d["forums"]}
+
+    def post(fid, author):
+        title = unique(r, lambda: f"{r.choice(OPENERS)} {fname[fid]} {r.choice(THINGS)}", 1, titles)[0]
+        titles.add(title)
+        d["posts"].append({"id": len(d["posts"]) + 1, "forum_id": fid, "author_id": author, "title": title,
+                           "body": f"{title}. Curious what everyone here thinks.", "score": r.randint(-10, 300),
+                           "created": str(t0 + timedelta(minutes=r.randint(0, 40000)))})
+    for u in heavy:
+        base = next(x["username"] for x in d["users"] if x["id"] == u)
+        stem, digits = base.rstrip("0123456789"), base[len(base.rstrip("0123456789")):]
+        for twin in (f"{base}{r.randint(1, 9)}", f"{stem}s{digits}", f"{stem}_{digits}"):
+            if twin not in taken:
+                taken.add(twin)
+                tid = len(d["users"]) + 1
+                d["users"].append({"id": tid, "username": twin, "password": PASSWORD, "bio": ""})
+                forums = sorted({p["forum_id"] for p in d["posts"] if p["author_id"] == u})
+                for _ in range(r.randint(3, 6)):
+                    post(r.choice(forums), tid)
+                break
+    busy = sorted(f for f in fname if sum(p["forum_id"] == f for p in d["posts"]) >= 40)
+    for fid in busy:
+        for _ in range(r.randint(2, 5)):
+            post(fid, 1)
+    return d

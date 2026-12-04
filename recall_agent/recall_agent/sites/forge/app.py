@@ -24,10 +24,11 @@ def create_app(db_path: str):
     def dashboard(request: Request, q: str = ""):
         s.user(request)
         args = [f"%{q}%"] if q else []
+        order = "p.stars DESC, p.name" if s.v2 and request.query_params.get("sort") == "stars" else "p.name"
         with s.db() as c:
             rows, pager = s.paginate(request, c, "SELECT p.*, u.username AS owner, (SELECT COUNT(*) FROM issues i WHERE "
                                      "i.project_id=p.id AND i.state='open') AS open_issues FROM projects p JOIN users u "
-                                     "ON u.id=p.owner_id" + (" WHERE p.name LIKE ?" if q else "") + " ORDER BY p.name", args, 8)
+                                     "ON u.id=p.owner_id" + (" WHERE p.name LIKE ?" if q else "") + f" ORDER BY {order}", args, 8)
         return s.render(request, "dashboard.html", rows=rows, pager=pager, q=q)
 
     @app.get("/users")
@@ -83,7 +84,9 @@ def create_app(db_path: str):
         with s.db() as c:
             p = project(c, pid)
             counts = dict(c.execute("SELECT state, COUNT(*) FROM issues WHERE project_id=? GROUP BY state", (pid,)).fetchall())
-        return s.render(request, "project.html", p=p, counts=counts)
+            starred = s.v2 and c.execute("SELECT 1 FROM stars WHERE user_id=? AND project_id=?",
+                                         (request.state.sess["user_id"], pid)).fetchone() is not None
+        return s.render(request, "project.html", p=p, counts=counts, starred=starred)
 
     @app.get("/projects/{pid}/issues")
     def issues(request: Request, pid: int, state: str = "open", q: str = "", label: str = "", assignee: str = "",
@@ -246,4 +249,20 @@ def create_app(db_path: str):
             c.execute("INSERT OR REPLACE INTO members VALUES(?,?,?)", (pid, u["id"], role))
         return s.redirect(request, f"/projects/{pid}/members", f"{f['username']} was added as {role}")
 
+    if s.v2:
+        @app.post("/api/projects/{pid}/star")
+        async def star(request: Request, pid: int):
+            me = s.user(request)
+            want = bool((await s.json(request)).get("star", True))
+            with s.db() as c:
+                p = project(c, pid)
+                has = c.execute("SELECT 1 FROM stars WHERE user_id=? AND project_id=?", (me["id"], pid)).fetchone() is not None
+                if want and not has:
+                    c.execute("INSERT INTO stars VALUES(?,?)", (me["id"], pid))
+                    c.execute("UPDATE projects SET stars=stars+1 WHERE id=?", (pid,))
+                elif not want and has:
+                    c.execute("DELETE FROM stars WHERE user_id=? AND project_id=?", (me["id"], pid))
+                    c.execute("UPDATE projects SET stars=stars-1 WHERE id=?", (pid,))
+                n = c.execute("SELECT stars FROM projects WHERE id=?", (pid,)).fetchone()[0]
+            return s.ok(f"{'Starred' if want else 'Unstarred'} {p['name']}", starred=want, stars=n)
     return app

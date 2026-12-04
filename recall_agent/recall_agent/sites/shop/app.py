@@ -111,7 +111,8 @@ def create_app(db_path: str):
             items = c.execute("SELECT i.*, p.name, p.sku FROM order_items i JOIN products p ON p.id=i.product_id "
                               "WHERE order_id=?", (oid,)).fetchall()
             comments = c.execute("SELECT * FROM order_comments WHERE order_id=? ORDER BY id", (oid,)).fetchall()
-        return s.render(request, "order.html", o=o, items=items, comments=comments)
+            ships = c.execute("SELECT * FROM shipments WHERE order_id=? ORDER BY id", (oid,)).fetchall() if s.v2 else []
+        return s.render(request, "order.html", o=o, items=items, comments=comments, ships=ships)
 
     @app.post("/admin/orders/{oid}/cancel")
     async def order_cancel(request: Request, oid: int):
@@ -145,10 +146,12 @@ def create_app(db_path: str):
         if category:
             where.append("category=?")
             args.append(category)
+        order = "stock, id" if s.v2 and request.query_params.get("sort") == "qty" else "id"
         with s.db() as c:
-            rows, pager = s.paginate(request, c, f"SELECT * FROM products WHERE {' AND '.join(where)} ORDER BY id", args, 15)
+            rows, pager = s.paginate(request, c, f"SELECT * FROM products WHERE {' AND '.join(where)} ORDER BY {order}", args, 15)
             cats = [x[0] for x in c.execute("SELECT DISTINCT category FROM products ORDER BY 1")]
-        return s.render(request, "products.html", rows=rows, pager=pager, q=q, cats=cats, category=category)
+        return s.render(request, "products.html", rows=rows, pager=pager, q=q, cats=cats, category=category,
+                        sort=request.query_params.get("sort", ""))
 
     @app.post("/admin/api/products/{pid}/stock")
     async def product_stock(request: Request, pid: int):
@@ -241,4 +244,73 @@ def create_app(db_path: str):
             c.execute("INSERT INTO coupons(code, discount, active) VALUES(?,?,?)", (code, discount, int(f.get("active") == "1")))
         return s.redirect(request, "/admin/coupons", f"Coupon {code} created")
 
+    if s.v2:
+        _v2_routes(s)
     return app
+
+
+CARRIERS = ["UPS", "DHL", "FedEx", "USPS"]
+
+
+def _v2_routes(s: Site) -> None:
+    """RecallBench v2 admin pages: order shipping address, tracking numbers and review moderation."""
+    app = s.app
+
+    @app.get("/admin/orders/{oid}/address")
+    def address_form(request: Request, oid: int):
+        s.user(request)
+        with s.db() as c:
+            o = one(c, "SELECT o.*, c.name AS customer FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?", (oid,))
+        return s.render(request, "order_address.html", o=o)
+
+    @app.post("/admin/orders/{oid}/address")
+    async def address_save(request: Request, oid: int):
+        s.user(request)
+        f = await s.form(request)
+        if not all(f.get(k) for k in ("street", "city", "postcode")):
+            return s.redirect(request, f"/admin/orders/{oid}/address", "Street, city and postcode are required", err=True)
+        with s.db() as c:
+            one(c, "SELECT id FROM orders WHERE id=?", (oid,))
+            c.execute("UPDATE orders SET ship_street=?, ship_city=?, ship_postcode=? WHERE id=?",
+                      (f["street"], f["city"], f["postcode"], oid))
+        return s.redirect(request, f"/admin/orders/{oid}", f"Shipping address of order #{oid} updated")
+
+    @app.post("/admin/orders/{oid}/shipments")
+    async def shipment_add(request: Request, oid: int):
+        s.user(request)
+        f = await s.form(request)
+        if f.get("carrier") not in CARRIERS or not f.get("tracking"):
+            return s.redirect(request, f"/admin/orders/{oid}", "Choose a carrier and enter a tracking number", err=True)
+        with s.db() as c:
+            one(c, "SELECT id FROM orders WHERE id=?", (oid,))
+            c.execute("INSERT INTO shipments(order_id, carrier, tracking, created) VALUES(?,?,?,date('now'))",
+                      (oid, f["carrier"], f["tracking"]))
+        return s.redirect(request, f"/admin/orders/{oid}", f"Tracking number added to order #{oid}")
+
+    @app.get("/admin/reviews")
+    def reviews(request: Request, q: str = "", status: str = "", rating: str = ""):
+        s.user(request)
+        where, args = ["1=1"], []
+        if q:
+            where.append("(r.body LIKE ? OR r.author LIKE ?)")
+            args += [f"%{q}%"] * 2
+        if status:
+            where.append("r.status=?")
+            args.append(status)
+        if rating.isdigit():
+            where.append("r.rating=?")
+            args.append(int(rating))
+        with s.db() as c:
+            rows, pager = s.paginate(request, c, "SELECT r.*, p.name AS product, p.category FROM reviews r JOIN products p "
+                                     f"ON p.id=r.product_id WHERE {' AND '.join(where)} ORDER BY r.id DESC", args, 15)
+        return s.render(request, "reviews.html", rows=rows, pager=pager, q=q, status=status, rating=rating)
+
+    @app.post("/admin/reviews/{rid}/delete")
+    async def review_delete(request: Request, rid: int):
+        s.user(request)
+        await s.form(request)
+        with s.db() as c:
+            one(c, "SELECT id FROM reviews WHERE id=?", (rid,))
+            c.execute("DELETE FROM reviews WHERE id=?", (rid,))
+        back = request.headers.get("referer") or "/admin/reviews"
+        return s.redirect(request, back if "/admin/reviews" in back else "/admin/reviews", f"Review #{rid} deleted")

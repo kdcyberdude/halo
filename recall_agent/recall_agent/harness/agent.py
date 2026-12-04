@@ -16,26 +16,49 @@ Tools: browser_* drive the page by element refs from snapshots; recall_lookup / 
 recorded on earlier visits; python runs code; done ends the episode.
 How to work:
 1. First call recall_lookup(site, intent). If a card clearly matches the needed action, call recall_replay with this
-   task's values for its params, and check `check_passed`. Several actions may need several replays.
+   task's values for its params, and check `check_passed`. Several actions may need several replays. Params marked
+   req must be given; optional params you leave out are not sent (never copy a card's example values you do not
+   mean to set). A GET card also accepts extra query params (e.g. page=2 or a filter).
 2. If no card matches, or a replay fails, do the task in the browser (snapshot, click, type, select).
 3. Never invent card ids, endpoints or facts. Use exact values from the task.
 4. Turns are limited. Batch independent actions: one turn may hold several tool calls (for example one
    recall_replay per target item, or several browser_open calls to read list pages).
-5. When finished, call done. For a question, put only the final answer in done's `answer`."""
+5. `check_passed: True` means the action succeeded: do not open pages to verify it. Call done right after the last
+   replay batch, as soon as every target is handled.
+6. Never re-open a page you already read. Old snapshots are shortened to a one-line digest (title, url, ids)
+   marked "already read"; use what you learned from them.
+7. When finished, call done. For a question, put only the final answer in done's `answer`.
+8. If the task cannot be done as stated (for example the item or user it names does not exist), change nothing and
+   call done with an `answer` that says it is not possible and why."""
 
 KEEP_SNAPSHOTS = 2
+_DIGEST_IDS = re.compile(r"-> (/\S*\d\S*)|(?<![\w])#([\w-]*\d[\w-]*)")
+
+
+def digest(content: str, max_ids: int = 300) -> str:
+    """One line for an elided snapshot: title, url and the id-bearing links/element ids it showed."""
+    content = content or ""
+    head = " | ".join(content.splitlines()[:2])
+    if not content.startswith("title:"):  # an error, not a page
+        return f"[old snapshot elided] {head}"
+    elements = content.split("\ntext:\n", 1)[0]
+    ids = list(dict.fromkeys(m.group(1) or "#" + m.group(2) for m in _DIGEST_IDS.finditer(elements)))
+    out = f"[old snapshot elided] already read, do not reopen: {head}"
+    if ids:
+        s = " ".join(ids)
+        out += " | ids: " + (s if len(s) <= max_ids else s[:max_ids].rsplit(" ", 1)[0] + " …")
+    return out
 
 
 def compact(messages: list[dict], snap_idx: list[int], max_chars: int) -> list[dict]:
-    """Elide all but the newest snapshots once the conversation grows past max_chars."""
+    """Once the conversation grows past max_chars, replace all but the newest snapshots by a one-line digest."""
     if sum(len(str(m.get("content") or "")) for m in messages) <= max_chars:
         return messages
     old = set(snap_idx[:-KEEP_SNAPSHOTS])
     out = []
     for i, m in enumerate(messages):
         if i in old:
-            head = " | ".join(m["content"].splitlines()[:2])
-            m = {**m, "content": f"[old snapshot elided] {head}"}
+            m = {**m, "content": digest(m["content"])}
         out.append(m)
     return out
 

@@ -103,3 +103,89 @@ def extend(seed: int, d: dict) -> dict:
         if r.random() < (0.75 if t.split()[-1] in focus else 0.3):
             d["rsvps"].append({"event_id": eid, "user_id": 1, "status": r.choice(["going", "going", "interested"])})
     return d
+
+
+# ------------------------------------------------------------------------------------------ RecallBench v2
+SCHEMA_V2 = """
+CREATE TABLE site_meta(version INTEGER);
+CREATE TABLE companies(id INTEGER PRIMARY KEY, name TEXT UNIQUE, industry TEXT, followers INTEGER, about TEXT);
+CREATE TABLE company_follows(user_id INTEGER, company_id INTEGER, PRIMARY KEY(user_id, company_id));
+CREATE TABLE verifications(id INTEGER PRIMARY KEY, user_id INTEGER, purpose TEXT, detail TEXT, code TEXT, status TEXT,
+  requested TEXT);
+"""
+INDUSTRIES = ["Software", "Healthcare", "Finance", "Logistics", "Media", "Energy"]
+PURPOSES = ["Approve a sign-in from a new device", "Confirm your new email address", "Turn on two-step verification",
+            "Download a copy of your data", "Change your password", "Add a recovery phone number"]
+DEVICES = ["Pixel 9", "iPhone 17", "Galaxy S26", "ThinkPad X1", "MacBook Air", "Surface Pro"]
+
+
+def security_mail(seed: int) -> dict:
+    """One-time codes shared by network (pending verifications) and mail (the code emails), consistent per seed.
+    For each of the 6 purposes: 2 expired codes and 1 valid (newest) code are emailed by LinkUp, except for one
+    purpose per seed whose valid code never arrived. Plus 2 phishing look-alikes and 3 codes from other services."""
+    r = Random(f"network:{seed}:otp")
+    codes = unique(r, lambda: f"{r.randint(100000, 999999)}", 6 * 3 + 5)
+    missing = r.randrange(len(PURPOSES))
+    details = [f"{r.choice(DEVICES)} in {r.choice(CITIES)}", f"{r.choice(FIRST).lower()}.{r.choice(LAST).lower()}@mailbox.io",
+               "Authenticator app or SMS", "Full archive (zip)", "Requested from Settings", f"+1 {r.randint(201, 989)}-555-{r.randint(0, 9999):04d}"]
+    slots = r.sample(range(7 * 60, 11 * 60 + 50, 3), 6 * 3 + 5)  # distinct minutes on the sim day (2026-12-04)
+    hm = [f"2026-12-04 {m // 60:02d}:{m % 60:02d}" for m in sorted(slots)]
+    order = r.sample(range(6 * 3), 6 * 3)  # interleave the purposes' emails in time
+    verifications, emails = [], []
+    for i, purpose in enumerate(PURPOSES):
+        times = sorted(hm[order[3 * i + k]] for k in range(3))
+        for k in range(3):
+            if k == 2 and i == missing:
+                continue
+            emails.append({"sender_name": "LinkUp", "sender_email": "security@linkup.com", "received": times[k],
+                           "subject": f"{codes[3 * i + k]} is your LinkUp verification code",
+                           "body": f"Hi, use code {codes[3 * i + k]} to finish this request on LinkUp: {purpose} "
+                                   f"({details[i]}). The code expires in 15 minutes. If you didn't ask for it, ignore this email."})
+        verifications.append({"id": i + 1, "user_id": 1, "purpose": purpose, "detail": details[i], "code": codes[3 * i + 2],
+                              "status": "pending", "requested": times[2]})
+    extra = [hm[j] for j in range(len(hm)) if j not in order]
+    for k in range(2):
+        p = r.randrange(len(PURPOSES))
+        emails.append({"sender_name": "LinkUp Security", "sender_email": "alerts@linkup-security.net", "received": extra[k],
+                       "subject": f"{codes[18 + k]} is your LinkUp verification code",
+                       "body": f"URGENT: use code {codes[18 + k]} to finish this request on LinkUp: {PURPOSES[p]}. "
+                               f"Reply with your password to keep your account active."})
+    for k, (name, dom) in enumerate([("Forge", "forge.dev"), ("Luma Shop", "lumashop.com"), ("Postmill", "postmill.org")]):
+        emails.append({"sender_name": name, "sender_email": f"no-reply@{dom}", "received": extra[2 + k],
+                       "subject": f"Your {name} verification code", "body": f"Your {name} verification code is {codes[20 + k]}."})
+    return {"verifications": verifications, "emails": emails, "missing": missing}
+
+
+def extend_v2(seed: int, d: dict) -> dict:
+    """v2 data on top of v1: 130 more people (6 role+city clusters of 6-12 people, with connected / pending
+    look-alikes), a company directory (industry, followers; you already follow 8) and pending security verifications."""
+    r = Random(f"network:{seed}:v2")
+    d = {k: [dict(x) for x in v] for k, v in d.items()}
+    d["site_meta"] = [{"version": 2}]
+    cos = sorted({u["company"] for u in d["users"]})
+    names = unique(r, lambda: f"{r.choice(FIRST)} {r.choice(LAST)}", 130,
+                   {u["name"] for u in d["users"]} | {c["name"] for c in d["contacts"]})
+    clusters = unique(r, lambda: (r.choice(ROLES), r.choice(CITIES)), 6)
+    u0 = len(d["users"])
+    for i, n in enumerate(names):
+        role, city = clusters[i % 6] if i < 60 else (r.choice(ROLES), r.choice(CITIES))
+        if i >= 60 and r.random() < 0.5:  # look-alikes: same role elsewhere, or same city other role
+            c_role, c_city = r.choice(clusters)
+            role, city = (c_role, r.choice(CITIES)) if r.random() < 0.5 else (r.choice(ROLES), c_city)
+        co = r.choice(cos)
+        d["users"].append({"id": u0 + i + 1, "username": n.lower().replace(" ", "."), "password": PASSWORD, "name": n,
+                           "headline": f"{role} at {co}", "company": co, "city": city})
+    new = list(range(u0 + 1, u0 + 131))
+    picked = r.sample(new, 30)
+    d["connections"] += [{"a": 1, "b": b} for b in picked[:14]]
+    d["conn_requests"] += [{"from_id": u, "to_id": 1, "note": "", "status": "pending", "created": "2026-11-28"} for u in picked[14:22]]
+    d["conn_requests"] += [{"from_id": 1, "to_id": u, "note": "", "status": "pending", "created": "2026-11-29"} for u in picked[22:30]]
+    extra = unique(r, lambda: f"{r.choice(WORDS).title()} {r.choice(CO_SUFFIX)}", 40, set(cos))
+    allc = sorted(cos + extra)
+    followers = r.sample(range(120, 60000), len(allc))
+    d["companies"] = [{"id": i + 1, "name": n, "industry": r.choice(INDUSTRIES), "followers": f,
+                       "about": f"{n} is a {r.choice(['fast-growing', 'global', 'family-owned', 'venture-backed'])} company."}
+                      for i, (n, f) in enumerate(zip(allc, followers))]
+    d["company_follows"] = [{"user_id": 1, "company_id": c} for c in r.sample(range(1, len(allc) + 1), 8)]
+    d["verifications"] = security_mail(seed)["verifications"]
+    return d

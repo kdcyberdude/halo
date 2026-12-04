@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}Security{% endblock %}
+{% block content %}<h1>Security requests</h1><p class="muted">Each request needs the one-time code we emailed to your inbox.</p>
+{% for v in rows %}<div class="card verification" id="verification-{{ v.id }}"><b>{{ v.purpose }}</b> <span class="muted">({{ v.detail }} · requested {{ v.requested }})</span><br>
+{% if v.status == 'pending' %}<form method="post" action="/settings/security/verify"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="verification_id" value="{{ v.id }}">
+<label style="display:inline">Code <input name="code" aria-label="Code for {{ v.purpose }}" size="8"></label> <button type="submit">Verify</button></form>{% else %}<span class="status">Verified</span>{% endif %}</div>{% endfor %}{% endblock %}

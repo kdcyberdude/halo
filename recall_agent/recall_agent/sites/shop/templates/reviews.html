@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Reviews{% endblock %}
+{% block content %}<h1>All reviews</h1>{{ search(q, "Search review text or author") }}
+<p id="status-filter">Status: <a href="?{{ 'q=' ~ q ~ '&' if q }}">Any</a> · <a href="?{{ 'q=' ~ q ~ '&' if q }}status=pending">Pending</a> · <a href="?{{ 'q=' ~ q ~ '&' if q }}status=approved">Approved</a>{% if status %} <span class="muted">(showing {{ status }})</span>{% endif %}</p>
+<p><span id="result-count">{{ pager.total }}</span> reviews found.</p>
+<table><tr><th>ID</th><th>Product</th><th>Author</th><th>Rating</th><th>Status</th><th>Review</th><th></th></tr>
+{% for x in rows %}<tr id="review-{{ x.id }}"><td>{{ x.id }}</td><td>{{ x.product }} <span class="muted">({{ x.category }})</span></td><td class="author">{{ x.author }}</td><td>{{ x.rating }} ★</td><td>{{ x.status }}</td><td>{{ x.body }}</td>
+<td><form class="inline" method="post" action="/admin/reviews/{{ x.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Delete</button></form></td></tr>{% else %}<tr><td colspan="7">No reviews.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}
