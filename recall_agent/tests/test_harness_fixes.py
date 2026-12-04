@@ -337,7 +337,7 @@ def test_real_bulk_tag_warm_replay_without_phone_succeeds():
     task = make_task(TEMPLATES["network.contact.bulk_tag"], 301, 0)
 
     async def go():
-        pool = await BrowserPool().start()
+        pool = await BrowserPool(recall_backend="python").start()  # cards as a list (browser_recall: a store name)
         try:
             cards = await record_sibling(task, pool)  # the eval's warm recording, default slot-less inference
             card = next(c for c in cards if c["method"] == "POST" and c["url_pattern"] == "/api/contacts/{contact_id}")

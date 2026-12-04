@@ -3,8 +3,11 @@
   uv run python -m recall_agent.datagen.collect --teacher deepseek-flash --seeds 100-199 --samples 2 \
       --temperature 0.8 --concurrency 8
 
-Resumable: rows already in the output file (task_id, condition, sample) are skipped, except rows that failed on a
-model/API error. Output: data/raw/<teacher>.jsonl (eval row + teacher, provider, sample, temperature, cost_usd).
+Resumable: rows already in the output file (task_id, condition, sample, bench_rev, harness_rev) are skipped, except rows
+that failed on a model/API error. bench_rev is the task's benchmark revision (tasks.BENCH_REV) and harness_rev the
+harness revision (eval.harness_rev: system prompt, tools, settings); both read as "" for rows written before they
+existed. So a task whose generation or grading changed, or a run under another harness, is collected again. Output: data/raw/<teacher>.jsonl (eval row
++ teacher, provider, sample, temperature, cost_usd).
 """
 from __future__ import annotations
 
@@ -18,9 +21,9 @@ from types import SimpleNamespace
 
 from openai import AsyncOpenAI
 
-from ..eval import run_task
+from ..eval import harness_rev, run_task
 from ..harness.browser import BrowserPool
-from ..tasks import generate
+from ..tasks import bench_rev, generate
 from . import DATA_DIR, assert_train, load_env
 
 PROVIDERS = {"nebius": ("https://api.tokenfactory.nebius.com/v1", "NEBIUS_API_KEY"),
@@ -59,8 +62,12 @@ def done_keys(path) -> set[tuple]:
             if line.strip():
                 r = json.loads(line)
                 if not (r.get("error") or "").startswith("model call failed"):
-                    keys.add((r["task_id"], r["condition"], r["sample"]))
+                    keys.add((r["task_id"], r["condition"], r["sample"], r.get("bench_rev", ""), r.get("harness_rev", "")))
     return keys
+
+
+def job_key(task, cond: str, k: int, harness: str = "python") -> tuple:
+    return task.task_id, cond, k, bench_rev(task.version), harness_rev(harness)
 
 
 class _ExtraBody:
@@ -98,7 +105,8 @@ async def collect(args) -> list[dict]:
     out = raw_path(args.teacher, args.tag)
     out.parent.mkdir(parents=True, exist_ok=True)
     skip = done_keys(out)
-    jobs = [j for j in jobs_for(args) if (j[0].task_id, j[1], j[2]) not in skip]
+    harness = getattr(args, "harness", "python")
+    jobs = [j for j in jobs_for(args) if job_key(*j, harness=harness) not in skip]
     print(f"teacher={args.teacher} ({provider}:{model}) jobs={len(jobs)} skipped_done={len(skip)} -> {out}", flush=True)
     client = AsyncOpenAI(base_url=base_url, api_key=os.environ[key_env], timeout=180, max_retries=2)
     if args.extra_body:
@@ -114,7 +122,9 @@ async def collect(args) -> list[dict]:
             return
         # per-sample model seed for diversity; Mistral takes `random_seed`, not `seed`
         ra = SimpleNamespace(model=model, temperature=args.temperature, seed=None if provider == "mistral" else k,
-                             max_turns=args.max_turns, episode_timeout=args.episode_timeout)
+                             max_turns=args.max_turns, episode_timeout=args.episode_timeout,
+                             harness=harness, base_url=base_url, api_key_env=key_env,  # these four: --harness pi
+                             extra_body=json.loads(args.extra_body) if harness == "pi" and args.extra_body else None)
         async with sem:
             if spent >= args.budget:
                 return
@@ -162,6 +172,8 @@ def main(argv=None):
     p.add_argument("--budget", type=float, default=5.0, help="stop starting episodes after this many USD (est.)")
     p.add_argument("--extra-body", default="", help="JSON merged into every request, e.g. provider thinking switches")
     p.add_argument("--tag", default="", help="suffix for the output file (data/raw/<teacher>_<tag>.jsonl)")
+    p.add_argument("--harness", default="python", choices=["python", "pi"], help="agent loop, as eval --harness "
+                   "(pi: --extra-body goes into pi's samplingParams, merged into every request body)")
     asyncio.run(collect(p.parse_args(argv)))
 
 

@@ -31,3 +31,4 @@ packages = ["recall_agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: minutes-long checks over many oracle runs (deselect with -m 'not slow')"]

@@ -1,0 +1,545 @@
+===== forum.wa25.like_user_forum forum.wa25.like_user_forum:900:0
+card forum-326487: GET /f/cooking
+params: page(query,int,e.g. '2')
+effect: page GET from page /f/cooking; recorded for: "Like all submissions created by pine_singh17 in forum cooking"
+check: {"status":200}
+
+card forum-2b2f04: POST /api/posts/{post_id}/vote (json body)
+params: post_id(path,int,req,e.g. '165'); direction(json,int,e.g. 1)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /posts/{post_id}; recorded for: "Like all submissions created by pine_singh17 in forum cooking"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","score","vote"]}
+
+===== forum.wa24.downvote_top_k forum.wa24.downvote_top_k:900:0
+card forum-92b73a: GET /f/retrocomputing
+params: sort(query,str,e.g. 'top')
+effect: page GET from page ?; recorded for: "Thumbs down the top 5 post ever in retrocomputing."
+check: {"status":200}
+
+card forum-2b2f04: POST /api/posts/{post_id}/vote (json body)
+params: post_id(path,int,req,e.g. '373'); direction(json,int,e.g. -1)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /posts/{post_id}; recorded for: "Thumbs down the top 5 post ever in retrocomputing."
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","score","vote"]}
+
+===== forum.wa22.upvote_newest forum.wa22.upvote_newest:900:0
+card forum-2b2f04: POST /api/posts/{post_id}/vote (json body)
+params: post_id(path,int,req,e.g. '199'); direction(json,int,e.g. 1)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /posts/{post_id}; recorded for: "Upvote the newest 11 posts in cycling forum"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","score","vote"]}
+
+card forum-21fec7: GET /f/cycling
+params: page(query,int,e.g. '2')
+effect: page GET from page /f/cycling; recorded for: "Upvote the newest 11 posts in cycling forum"
+check: {"status":200}
+
+===== forum.wa6.bio forum.wa6.bio:900:0
+card forum-c63288: POST /settings (form body)
+params: bio(form,str,e.g. 'Coffee, code and climbing (woodworking f')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /settings; recorded for: "Change my bio to "Coffee, code and climbing (woodworking fan since 2004)" in the discussion forum"
+check: {"status":303,"redirect":"/u/raven_ito82"}
+
+===== forum.wa19.post_in_forums forum.wa19.post_in_forums:900:0
+card forum-4bbefa: POST /submit (form body)
+params: forum_id(form,int,req,e.g. '8'); title(form,str,e.g. 'How could large language models help hob'); body(form,str,e.g. '')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /submit; recorded for: "Post in each of the woodworking, cycling, knitting, baking and boardgames forums with title "How could large language models help hobbyists like us? (43)""
+check: {"status":303,"redirect":"/posts/{id}"}
+
+===== forge.wa330.follow forge.wa330.follow:900:0
+card forge-aa242b: GET /users
+params: q(query,str,e.g. 'sami.novak')
+effect: page GET from page ?; recorded for: "Follow ["ines.weber", "rafael.torres", "zara.larsen", "olga.torres", "rosa.schmidt7", "lars.torres", "noor.wright2", "sami.novak"] on Forge"
+check: {"status":200}
+
+card forge-00eacd: POST /api/users/{user_id}/follow (json body)
+params: user_id(path,int,req,e.g. '33'); follow(json,bool,e.g. true)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /users/{user_id}; recorded for: "Follow ["ines.weber", "rafael.torres", "zara.larsen", "olga.torres", "rosa.schmidt7", "lars.torres", "noor.wright2", "sami.novak"] on Forge"
+check: {"status":200,"json":{"ok":true,"following":true},"keys":["ok","message","following"]}
+
+===== forge.wa351.add_members forge.wa351.add_members:900:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'hazel-ui')
+effect: page GET from page /; recorded for: "Add the following users to repo hazel-ui as developer: "tariq.vargas", "omar.bauer", "rosa.schmidt7", "jana.hansen5", "olga.torres" and "quinn.kim""
+check: {"status":200}
+
+card forge-7dfa37: POST /projects/{project_id}/members (form body)
+params: project_id(path,int,req,e.g. '14'); username(form,str,req,e.g. 'quinn.kim'); access_level(form,str,e.g. 'Developer')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /projects/{project_id}/members; recorded for: "Add the following users to repo hazel-ui as developer: "tariq.vargas", "omar.bauer", "rosa.schmidt7", "jana.hansen5", "olga.torres" and "quinn.kim""
+check: {"status":303,"redirect":"/projects/{project_id}/members"}
+
+===== forge.wa293.invite_collaborators forge.wa293.invite_collaborators:900:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'vale-core')
+effect: page GET from page /; recorded for: "Invite valentina.hansen, uma.novak, sami.eriksen, farah.eriksen4, wei.novak, jana.hansen5, farah.sousa and rosa.ito as collaborator(s) to vale-core repo"
+check: {"status":200}
+
+card forge-7dfa37: POST /projects/{project_id}/members (form body)
+params: project_id(path,int,req,e.g. '31'); username(form,str,req,e.g. 'rosa.ito'); access_level(form,str,e.g. 'Developer')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /projects/{project_id}/members; recorded for: "Invite valentina.hansen, uma.novak, sami.eriksen, farah.eriksen4, wei.novak, jana.hansen5, farah.sousa and rosa.ito as collaborator(s) to vale-core repo"
+check: {"status":303,"redirect":"/projects/{project_id}/members"}
+
+===== forge.wa328.open_issue forge.wa328.open_issue:900:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'pine-ui')
+effect: page GET from page /; recorded for: "Open an issue with title "WebAgent Support Plan (v2)" to ask the team if they have any plan on supporting web agents in each of the respositories comet-bot, cin"
+check: {"status":200}
+
+card forge-6ceba8: POST /projects/{project_id}/issues (form body)
+params: project_id(path,int,req,e.g. '7'); title(form,str,e.g. 'WebAgent Support Plan (v2)'); description(form,str,e.g. 'Opening this to ask the team if they hav'); milestone_id(form,str,e.g. '')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /projects/{project_id}/issues/new; recorded for: "Open an issue with title "WebAgent Support Plan (v2)" to ask the team if they have any plan on supporting web agents in each of the respositories comet-bot, cin"
+check: {"status":303,"redirect":"/projects/{project_id}/issues/{id}"}
+
+===== forge.wa298.members_of_my_repo forge.wa298.members_of_my_repo:900:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'mesa-infra')
+effect: page GET from page /; recorded for: "Get the usernames of other users who have access to my repo mesa-infra"
+check: {"status":200}
+
+===== shop.wa257.cancel_orders shop.wa257.cancel_orders:900:0
+card shop-4b2074: GET /admin/orders
+params: q(query,int,e.g. '7754')
+effect: page GET from page /admin/orders; recorded for: "Cancel order #7528, #7570, #7593, #7712 and #7754"
+check: {"status":200}
+
+card shop-59df9c: POST /admin/orders/{order_id}/cancel (form body)
+params: order_id(path,int,req,e.g. '7754')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/orders/{order_id}; recorded for: "Cancel order #7528, #7570, #7593, #7712 and #7754"
+check: {"status":303,"redirect":"/admin/orders/{order_id}"}
+
+===== shop.wa280.notify shop.wa280.notify:900:0
+card shop-ce4f5c: GET /admin/customers
+params: q(query,str,e.g. 'Chen Gupta')
+effect: page GET from page /admin/customers; recorded for: "Notify Nikhil Ibrahim, Jana Park, Rafael Zhang and Chen Gupta in their most recent pending order with message "we added a free gift to your order""
+check: {"status":200}
+
+card shop-5909d2: POST /admin/api/orders/{order_id}/comments (json body)
+params: order_id(path,int,req,e.g. '7640'); comment(json,str,e.g. 'we added a free gift to your order')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /admin/orders/{order_id}; recorded for: "Notify Nikhil Ibrahim, Jana Park, Rafael Zhang and Chen Gupta in their most recent pending order with message "we added a free gift to your order""
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","id"]}
+
+===== shop.wa287.out_of_stock shop.wa287.out_of_stock:900:0
+card shop-03ad28: GET /admin/products
+params: q(query,str,e.g. 'Tray')
+effect: page GET from page /admin/products; recorded for: "Mark all Trays as out of stock"
+check: {"status":200}
+
+card shop-eb2651: POST /admin/api/products/{product_id}/stock (json body)
+params: product_id(path,int,req,e.g. '182'); qty(json,int,e.g. 0)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /admin/products; recorded for: "Mark all Trays as out of stock"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","qty"]}
+
+===== shop.wa742.adjust_price shop.wa742.adjust_price:900:0
+card shop-03ad28: GET /admin/products
+params: q(query,str,e.g. 'Merino')
+effect: page GET from page ?; recorded for: "Increase the price of all Merino products in the Apparel category by 15%"
+check: {"status":200}
+
+card shop-23ab46: POST /admin/products/{product_id}/edit (form body)
+params: product_id(path,int,req,e.g. '227'); name(form,str,e.g. 'Breeze Merino Hoodie'); category(form,str,e.g. 'Apparel'); price(form,float,e.g. '255.23')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/products/{product_id}/edit; recorded for: "Increase the price of all Merino products in the Apparel category by 15%"
+check: {"status":303,"redirect":"/admin/products/{product_id}/edit"}
+
+card shop-798e59: GET /admin/products
+params: q(query,str,e.g. 'Merino'); page(query,int,e.g. '2')
+effect: page GET from page /admin/products; recorded for: "Increase the price of all Merino products in the Apparel category by 15%"
+check: {"status":200}
+
+===== shop.wa284.tracking shop.wa284.tracking:900:0
+card shop-4b2074: GET /admin/orders
+params: q(query,int,e.g. '7690')
+effect: page GET from page /admin/orders; recorded for: "Update order #7511 with the DHL tracking number 49006593629, order #7612 with the DHL tracking number 11845861856, order #7506 with the Federal Express tracking"
+check: {"status":200}
+
+card shop-a11f17: POST /admin/orders/{order_id}/shipments (form body)
+params: order_id(path,int,req,e.g. '7690'); carrier(form,str,req,e.g. 'USPS'); tracking(form,int,req,e.g. '92998822246')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/orders/{order_id}; recorded for: "Update order #7511 with the DHL tracking number 49006593629, order #7612 with the DHL tracking number 11845861856, order #7506 with the Federal Express tracking"
+check: {"status":303,"redirect":"/admin/orders/{order_id}"}
+
+===== shop.wa368.sku_units_left shop.wa368.sku_units_left:900:0
+card shop-942a58: GET /admin/products
+params: sort(query,str,e.g. 'qty')
+effect: page GET from page /admin/products; recorded for: "Give me the SKU of the products that have 39 units left"
+check: {"status":200}
+
+card shop-e23a1e: GET /admin/products
+params: sort(query,str,e.g. 'qty'); page(query,int,req,e.g. '20')
+effect: page GET from page /admin/products; recorded for: "Give me the SKU of the products that have 39 units left"
+check: {"status":200}
+
+===== network.real_networkin10.connect_n network.real_networkin10.connect_n:900:0
+card network-fa80a6: GET /people
+params: q(query,str,e.g. 'Glacier Capital')
+effect: page GET from page ?; recorded for: "Connect with 6 new people who work at Glacier Capital."
+check: {"status":200}
+
+card network-522b4c: POST /api/invitations (json body)
+params: recipient_id(json,int,req,e.g. 136); message(json,str,e.g. '')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /people/{id}; recorded for: "Connect with 6 new people who work at Glacier Capital."
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","id"]}
+
+===== network.real_networkin6.invite_role_city network.real_networkin6.invite_role_city:900:0
+card network-fa80a6: GET /people
+params: q(query,str,e.g. 'Product Manager')
+effect: page GET from page ?; recorded for: "Invite every Product Manager living in Chicago to connect, except people you are already connected with or have a pending invitation with."
+check: {"status":200}
+
+card network-522b4c: POST /api/invitations (json body)
+params: recipient_id(json,int,req,e.g. 222); message(json,str,e.g. '')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /people/{id}; recorded for: "Invite every Product Manager living in Chicago to connect, except people you are already connected with or have a pending invitation with."
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","id"]}
+
+card network-aa329e: GET /people
+params: q(query,str,e.g. 'Product Manager'); page(query,int,req,e.g. '4')
+effect: page GET from page /people; recorded for: "Invite every Product Manager living in Chicago to connect, except people you are already connected with or have a pending invitation with."
+check: {"status":200}
+
+===== mail.real_gomail1.delete_brand mail.real_gomail1.delete_brand:900:0
+card mail-ad4cd5: GET /
+params: q(query,str,e.g. 'parcelo.com')
+effect: page GET from page ?; recorded for: "Delete all Parcelo related emails"
+check: {"status":200}
+
+card mail-46e8c2: POST /m/{m_id}/delete (form body)
+params: m_id(path,int,req,e.g. '24')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /m/{m_id}; recorded for: "Delete all Parcelo related emails"
+check: {"status":303,"redirect":"/"}
+
+===== mail.real_gomail21.snooze_label mail.real_gomail21.snooze_label:900:0
+card mail-9ba096: GET /
+params: label(query,str,e.g. 'finance')
+effect: page GET from page ?; recorded for: "Snooze all "finance" emails for the next 10 days"
+check: {"status":200}
+
+card mail-4d7026: POST /api/messages/{message_id}/snooze (json body)
+params: message_id(path,int,req,e.g. '3'); until(json,str,e.g. '2026-12-14')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /m/{message_id}; recorded for: "Snooze all "finance" emails for the next 10 days"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","until"]}
+
+===== network.chore.role_outreach network.chore.role_outreach:900:0
+card network-fa80a6: GET /people
+params: q(query,str,e.g. 'Account Executive at Falcon Logistics')
+effect: page GET from page ?; recorded for: "Send a connection request to every Account Executive at River Analytics, Hazel Labs, Orbit Logistics, Apex Studio, Harbor Robotics and Falcon Logistics, except "
+check: {"status":200}
+
+card network-522b4c: POST /api/invitations (json body)
+params: recipient_id(json,int,req,e.g. 262); message(json,str,req,e.g. 'Hi Luca, I am exploring new roles and Fa')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /people/{id}; recorded for: "Send a connection request to every Account Executive at River Analytics, Hazel Labs, Orbit Logistics, Apex Studio, Harbor Robotics and Falcon Logistics, except "
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","id"]}
+
+===== shop.chore.cancel_low_stock shop.chore.cancel_low_stock:900:0
+card shop-675e70: GET /admin/reports/{report_slug}
+params: report_slug(path,str,req,e.g. 'low-stock'); below(query,int,e.g. '12')
+effect: page GET from page /admin/reports/{report_slug}; recorded for: "Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment "Canceled: <product name> is low on stock" to eac"
+check: {"status":200}
+
+card shop-d89067: GET /admin/reports/ordered
+params: status(query,str,e.g. 'pending')
+effect: page GET from page /admin/reports/ordered; recorded for: "Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment "Canceled: <product name> is low on stock" to eac"
+check: {"status":200}
+
+card shop-4b2074: GET /admin/orders
+params: q(query,int,e.g. '7764')
+effect: page GET from page /admin/orders; recorded for: "Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment "Canceled: <product name> is low on stock" to eac"
+check: {"status":200}
+
+card shop-59df9c: POST /admin/orders/{order_id}/cancel (form body)
+params: order_id(path,int,req,e.g. '7764')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/orders/{order_id}; recorded for: "Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment "Canceled: <product name> is low on stock" to eac"
+check: {"status":303,"redirect":"/admin/orders/{order_id}"}
+
+card shop-5909d2: POST /admin/api/orders/{order_id}/comments (json body)
+params: order_id(path,int,req,e.g. '7764'); comment(json,str,req,e.g. 'Canceled: Coastal Bamboo Tee is low on s')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /admin/orders/{order_id}; recorded for: "Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment "Canceled: <product name> is low on stock" to eac"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","id"]}
+
+===== shop.wca10160.total_completed shop.wca10160.total_completed:900:0
+card shop-ce4f5c: GET /admin/customers
+params: q(query,str,e.g. 'Zofia Wright')
+effect: page GET from page /admin/customers; recorded for: "What is the total cost for completed orders that Nikhil Patel and Zofia Wright purchased?"
+check: {"status":200}
+
+===== forge.chore.staff_by_workload forge.chore.staff_by_workload:900:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'iris-infra')
+effect: page GET from page /; recorded for: "Add everyone who currently has an open issue assigned to them in the hazel-ui repo as a member of the iris-infra repo: as Maintainer if they have 3 or more open"
+check: {"status":200}
+
+card forge-21421a: GET /projects/{project_id}/issues
+params: project_id(path,int,req,e.g. '14'); state(query,str,e.g. 'open'); label(query,str,e.g. ''); assignee(query,str,e.g. 'zara.yilmaz'); milestone(query,str,e.g. '')
+effect: page GET from page /projects/{project_id}/issues; recorded for: "Add everyone who currently has an open issue assigned to them in the hazel-ui repo as a member of the iris-infra repo: as Maintainer if they have 3 or more open"
+check: {"status":200}
+
+card forge-7dfa37: POST /projects/{project_id}/members (form body)
+params: project_id(path,int,req,e.g. '43'); username(form,str,e.g. 'zara.yilmaz'); access_level(form,str,req,e.g. 'Developer')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /projects/{project_id}/members; recorded for: "Add everyone who currently has an open issue assigned to them in the hazel-ui repo as a member of the iris-infra repo: as Maintainer if they have 3 or more open"
+check: {"status":303,"redirect":"/projects/{project_id}/members"}
+
+===== forum.wca30190.upvote_above_avg forum.wca30190.upvote_above_avg:900:0
+card forum-e70438: GET /f/cooking
+params: sort(query,str,e.g. 'top')
+effect: page GET from page ?; recorded for: "Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in forum cooking."
+check: {"status":200}
+
+card forum-2b2f04: POST /api/posts/{post_id}/vote (json body)
+params: post_id(path,int,req,e.g. '140'); direction(json,int,e.g. 1)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /posts/{post_id}; recorded for: "Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in forum cooking."
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","score","vote"]}
+
+card forum-00322d: GET /f/cooking
+params: sort(query,str,e.g. 'top'); page(query,int,e.g. '2')
+effect: page GET from page /f/cooking; recorded for: "Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in forum cooking."
+check: {"status":200}
+
+===== forum.wca30120.top_in_both forum.wca30120.top_in_both:900:0
+card forum-e70438: GET /f/cooking
+params: sort(query,str,e.g. 'top')
+effect: page GET from page /f/cooking; recorded for: "Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u"
+check: {"status":200}
+
+card forum-00322d: GET /f/cooking
+params: sort(query,str,e.g. 'top'); page(query,int,e.g. '2')
+effect: page GET from page /f/cooking; recorded for: "Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u"
+check: {"status":200}
+
+card forum-5937f2: GET /f/photography
+params: sort(query,str,e.g. 'top')
+effect: page GET from page /f/photography; recorded for: "Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u"
+check: {"status":200}
+
+card forum-6cca34: GET /f/photography
+params: sort(query,str,e.g. 'top'); page(query,int,e.g. '2')
+effect: page GET from page /f/photography; recorded for: "Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u"
+check: {"status":200}
+
+#### split train unique card ids 36
+===== forum.wa1510.dislike_user_forum forum.wa1510.dislike_user_forum:901:0
+card forum-2b2f04: POST /api/posts/{post_id}/vote (json body)
+params: post_id(path,int,req,e.g. '221'); direction(json,int,e.g. -1)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /posts/{post_id}; recorded for: "DisLike all submissions created by oak_meyer15 in forum cycling"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","score","vote"]}
+
+card forum-5a54ac: GET /u/{u_slug}
+params: u_slug(path,str,req,e.g. 'oak_meyer15'); page(query,int,e.g. '2')
+effect: page GET from page /u/{u_slug}; recorded for: "DisLike all submissions created by oak_meyer15 in forum cycling"
+check: {"status":200}
+
+===== forum.wa4.subscribe_from_post forum.wa4.subscribe_from_post:901:0
+card forum-3e9aa8: GET /f/{f_slug}
+params: f_slug(path,str,req,e.g. 'homelab'); sort(query,str,e.g. 'top')
+effect: page GET from page ?; recorded for: "Subscribe to the "aquariums", "woodworking", "chess" and "homelab" forums from the page of the all time top post in each of those forums."
+check: {"status":200}
+
+card forum-de1dc7: POST /api/forums/{forum_id}/subscribe (json body)
+params: forum_id(path,int,req,e.g. '9'); subscribe(json,bool,e.g. true)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /posts/{id}; recorded for: "Subscribe to the "aquariums", "woodworking", "chess" and "homelab" forums from the page of the all time top post in each of those forums."
+check: {"status":200,"json":{"ok":true,"subscribed":true},"keys":["ok","message","subscribed"]}
+
+===== forum.wa27.edit_add_line forum.wa27.edit_add_line:901:0
+card forum-5d1c68: GET /f/birding
+params: page(query,int,req,e.g. '2')
+effect: page GET from page /f/birding; recorded for: "Edit my posts in the birding forum by adding a line to the body that says "UPDATE: solved, thanks everyone""
+check: {"status":200}
+
+card forum-5fcf87: POST /posts/{post_id}/edit (form body)
+params: post_id(path,int,req,e.g. '410'); title(form,str,e.g. 'Finally finished my birding mistakes to '); body(form,str,req,e.g. 'Finally finished my birding mistakes to ')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /posts/{post_id}/edit; recorded for: "Edit my posts in the birding forum by adding a line to the body that says "UPDATE: solved, thanks everyone""
+check: {"status":303,"redirect":"/posts/{post_id}"}
+
+===== forge.wa999.assign_issues forge.wa999.assign_issues:901:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'lantern-sync')
+effect: page GET from page /; recorded for: "Assign the issues regarding the "needs-triage" label that are still open in the lantern-sync repo to rafael.fischer."
+check: {"status":200}
+
+card forge-21421a: GET /projects/{project_id}/issues
+params: project_id(path,int,req,e.g. '12'); state(query,str,e.g. 'open'); label(query,str,e.g. 'needs-triage'); assignee(query,str,e.g. ''); milestone(query,str,e.g. '')
+effect: page GET from page /projects/{project_id}/issues; recorded for: "Assign the issues regarding the "needs-triage" label that are still open in the lantern-sync repo to rafael.fischer."
+check: {"status":200}
+
+card forge-6d2ede: POST /api/projects/{project_id}/issues/{issue_id}/assignee (json body)
+params: project_id(path,int,req,e.g. '12'); issue_id(path,int,req,e.g. '39'); assignee_username(json,str,e.g. 'rafael.fischer')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /projects/{project_id}/issues/{issue_id}; recorded for: "Assign the issues regarding the "needs-triage" label that are still open in the lantern-sync repo to rafael.fischer."
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","assignee"]}
+
+card forge-5981d6: GET /projects/{project_id}/issues
+params: project_id(path,int,req,e.g. '12'); state(query,str,e.g. 'open'); label(query,str,e.g. 'needs-triage')
+effect: page GET from page ?; recorded for: "Assign the issues regarding the "needs-triage" label that are still open in the lantern-sync repo to rafael.fischer."
+check: {"status":200}
+
+===== forge.wa354.star_top forge.wa354.star_top:901:0
+card forge-55a549: GET /
+params: sort(query,str,e.g. 'stars')
+effect: page GET from page ?; recorded for: "Star the top five most stared repos in Forge"
+check: {"status":200}
+
+card forge-2b917d: POST /api/projects/{project_id}/star (json body)
+params: project_id(path,int,req,e.g. '2'); star(json,bool,e.g. true)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /projects/{project_id}; recorded for: "Star the top five most stared repos in Forge"
+check: {"status":200,"json":{"ok":true,"starred":true},"keys":["ok","message","starred","stars"]}
+
+===== shop.wa246.delete_reviews shop.wa246.delete_reviews:901:0
+card shop-cdc900: GET /admin/reviews
+params: status(query,str,e.g. 'pending')
+effect: page GET from page /admin/reviews; recorded for: "Delete all pending negative reviews for Home products"
+check: {"status":200}
+
+card shop-71d90d: POST /admin/reviews/{review_id}/delete (form body)
+params: review_id(path,int,req,e.g. '182')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/reviews; recorded for: "Delete all pending negative reviews for Home products"
+check: {"status":303,"redirect":"/admin/reviews"}
+
+card shop-d0fd01: GET /admin/reviews
+params: status(query,str,e.g. 'pending'); page(query,int,req,e.g. '3')
+effect: page GET from page /admin/reviews; recorded for: "Delete all pending negative reviews for Home products"
+check: {"status":200}
+
+===== shop.wa240.order_address shop.wa240.order_address:901:0
+card shop-ce4f5c: GET /admin/customers
+params: q(query,str,e.g. 'Mateo Singh')
+effect: page GET from page /admin/customers; recorded for: "Modify the address of every open (pending or processing) order of Mateo Singh to 18 Oak Avenue, Apartment 4B, Valencia, 19202"
+check: {"status":200}
+
+card shop-d62a45: POST /admin/orders/{order_id}/address (form body)
+params: order_id(path,int,req,e.g. '1602'); street(form,str,e.g. '18 Oak Avenue, Apartment 4B'); city(form,str,e.g. 'Valencia'); postcode(form,int,e.g. '19202')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/orders/{order_id}/address; recorded for: "Modify the address of every open (pending or processing) order of Mateo Singh to 18 Oak Avenue, Apartment 4B, Valencia, 19202"
+check: {"status":303,"redirect":"/admin/orders/{order_id}"}
+
+===== shop.wa288.count_reviews_term shop.wa288.count_reviews_term:901:0
+card shop-a5c6db: GET /admin/reviews
+params: q(query,str,e.g. 'faded')
+effect: page GET from page /admin/reviews; recorded for: "Get the total number of reviews that our store received so far that mention term "faded""
+check: {"status":200}
+
+===== network.real_networkin1.follow_companies network.real_networkin1.follow_companies:901:0
+card network-dffd34: GET /companies
+params: industry(query,str,e.g. 'Media')
+effect: page GET from page ?; recorded for: "Follow every company in the Media industry that has more than 12000 followers, and also make sure to follow Horizon Analytics."
+check: {"status":200}
+
+card network-daede8: POST /api/companies/{companie_id}/follow (json body)
+params: companie_id(path,int,req,e.g. '27'); follow(json,bool,e.g. true)
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /companies/{companie_id}; recorded for: "Follow every company in the Media industry that has more than 12000 followers, and also make sure to follow Horizon Analytics."
+check: {"status":200,"json":{"ok":true,"following":true},"keys":["ok","message","following","followers"]}
+
+card network-981bbb: GET /companies
+params: q(query,str,e.g. 'Horizon Analytics')
+effect: page GET from page /companies; recorded for: "Follow every company in the Media industry that has more than 12000 followers, and also make sure to follow Horizon Analytics."
+check: {"status":200}
+
+===== mail.real_otp.verify mail.real_otp.verify:901:0
+card mail-ad4cd5: GET /
+params: q(query,int,e.g. '407737')
+effect: page GET from page /; recorded for: "Finish the LinkUp security request "Approve a sign-in from a new device" (Galaxy S26 in Seattle) using the one-time code LinkUp emailed you: open LinkUp from th"
+check: {"status":200}
+
+card network-84edad: POST /settings/security/verify (form body)
+params: verification_id(form,int,req,e.g. '1'); code(form,int,e.g. '407737')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /settings/security; recorded for: "Finish the LinkUp security request "Approve a sign-in from a new device" (Galaxy S26 in Seattle) using the one-time code LinkUp emailed you: open LinkUp from th"
+check: {"status":303,"redirect":"/settings/security"}
+
+===== network.chore.cofounders network.chore.cofounders:901:0
+card network-dffd34: GET /companies
+params: industry(query,str,e.g. 'Healthcare')
+effect: page GET from page ?; recorded for: "Send a connection request to each co-founder of every company in the Healthcare industry that has more than 33000 followers, except people you are already conne"
+check: {"status":200}
+
+card network-522b4c: POST /api/invitations (json body)
+params: recipient_id(json,int,req,e.g. 491); message(json,str,req,e.g. 'Hello Rosa, congratulations on what Will')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /people/{id}; recorded for: "Send a connection request to each co-founder of every company in the Healthcare industry that has more than 33000 followers, except people you are already conne"
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","id"]}
+
+===== mail.chore.otp_batch mail.chore.otp_batch:901:0
+card mail-ad4cd5: GET /
+params: q(query,int,e.g. '407737')
+effect: page GET from page /; recorded for: "Finish these LinkUp security requests using the one-time codes LinkUp emailed you: "Confirm your new email address", "Add a recovery phone number", "Change your"
+check: {"status":200}
+
+card network-84edad: POST /settings/security/verify (form body)
+params: verification_id(form,int,req,e.g. '1'); code(form,int,e.g. '407737')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /settings/security; recorded for: "Finish these LinkUp security requests using the one-time codes LinkUp emailed you: "Confirm your new email address", "Add a recovery phone number", "Change your"
+check: {"status":303,"redirect":"/settings/security"}
+
+card mail-46e8c2: POST /m/{m_id}/delete (form body)
+params: m_id(path,int,req,e.g. '152')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /m/{m_id}; recorded for: "Finish these LinkUp security requests using the one-time codes LinkUp emailed you: "Confirm your new email address", "Add a recovery phone number", "Change your"
+check: {"status":303,"redirect":"/"}
+
+===== shop.chore.process_returns shop.chore.process_returns:901:0
+card shop-5c908f: GET /admin/returns
+params: status(query,str,e.g. 'pending'); reason(query,str,e.g. 'Wrong size')
+effect: page GET from page ?; recorded for: "Process every pending return request with the reason "Wrong size": approve it if its order is complete and the return was requested at most 45 days after the or"
+check: {"status":200}
+
+card shop-4b2074: GET /admin/orders
+params: q(query,int,req,e.g. '1646')
+effect: page GET from page /admin/orders; recorded for: "Process every pending return request with the reason "Wrong size": approve it if its order is complete and the return was requested at most 45 days after the or"
+check: {"status":200}
+
+card shop-f9c8b5: POST /admin/returns/{return_id}/reject (form body)
+params: return_id(path,int,req,e.g. '7008'); note(form,str,e.g. 'Not eligible for a return')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/returns/{return_id}; recorded for: "Process every pending return request with the reason "Wrong size": approve it if its order is complete and the return was requested at most 45 days after the or"
+check: {"status":303,"redirect":"/admin/returns/{return_id}"}
+
+card shop-52e0ad: POST /admin/returns/{return_id}/approve (form body)
+params: return_id(path,int,req,e.g. '7004')
+csrf: body csrf_token <- input[name="csrf_token"] (auto-refreshed on replay)
+effect: form POST from page /admin/returns/{return_id}; recorded for: "Process every pending return request with the reason "Wrong size": approve it if its order is complete and the return was requested at most 45 days after the or"
+check: {"status":303,"redirect":"/admin/returns/{return_id}"}
+
+===== forge.chore.assign_to_author forge.chore.assign_to_author:901:0
+card forge-ad4cd5: GET /
+params: q(query,str,e.g. 'lantern-sync')
+effect: page GET from page /; recorded for: "Assign every open issue in milestone "Beta 2" of the lantern-sync repo that has no assignee to the user who opened it."
+check: {"status":200}
+
+card forge-21421a: GET /projects/{project_id}/issues
+params: project_id(path,int,req,e.g. '12'); state(query,str,e.g. 'open'); label(query,str,e.g. ''); assignee(query,str,e.g. 'none'); milestone(query,str,e.g. 'Beta 2')
+effect: page GET from page /projects/{project_id}/issues; recorded for: "Assign every open issue in milestone "Beta 2" of the lantern-sync repo that has no assignee to the user who opened it."
+check: {"status":200}
+
+card forge-6d2ede: POST /api/projects/{project_id}/issues/{issue_id}/assignee (json body)
+params: project_id(path,int,req,e.g. '12'); issue_id(path,int,req,e.g. '14'); assignee_username(json,str,req,e.g. 'valentina.eriksen')
+csrf: header x-csrf-token <- meta[name="csrf-token"] (auto-refreshed on replay)
+effect: fetch from page /projects/{project_id}/issues/{issue_id}; recorded for: "Assign every open issue in milestone "Beta 2" of the lantern-sync repo that has no assignee to the user who opened it."
+check: {"status":200,"json":{"ok":true},"keys":["ok","message","assignee"]}
+
+card forge-24701c: GET /projects/{project_id}/issues
+params: project_id(path,int,req,e.g. '12'); state(query,str,e.g. 'open'); assignee(query,str,e.g. 'none'); milestone(query,str,e.g. 'Beta 2')
+effect: page GET from page ?; recorded for: "Assign every open issue in milestone "Beta 2" of the lantern-sync repo that has no assignee to the user who opened it."
+check: {"status":200}
+
+#### split test unique card ids 30

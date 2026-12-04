@@ -8,42 +8,54 @@ from urllib.parse import urljoin
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
 from . import config
+from .recall_client import Daemon, RecallMCP, free_port, page_js
 
 MAX_HEADER = 200  # chars of page header/nav text (e.g. "Signed in as <user>")
+MAX_OPTIONS = 60  # options listed per <select>; the selected one is always shown, the rest are counted
 
-# Tags every visible interactive element with data-ref="eN" (kept stable within one document)
-# and returns [{ref, desc}] plus trimmed main text and header text. Non-link elements also show their DOM id and
-# data-* values (e.g. `#sub-3` on a forum's Subscribe button), and submit buttons the form they post to.
+# Shared by the page snapshot and the replay renderer (here and in browser-recall's daemon): what a sighted reader of
+# the page sees. `vis` uses the element's own window, so it also works inside the replay's scratch iframe. Password
+# values are never shown. One source: browser-recall/daemon/replay-page-js.json (recall_client.page_js).
+PAGE_JS = page_js()["PAGE_JS"]
+
+# Tags every visible interactive element with data-ref="eN" (kept stable within one document) and returns all of them
+# as [desc] plus the whole main text, header text and notices; render_snapshot shows them one part at a time.
+# Non-link elements also show their DOM id and data-* values (e.g. `#sub-3` on a forum's Subscribe button), and
+# submit buttons the form they post to.
 _SNAPSHOT_JS = r"""
-([maxEl, maxText, maxHeader]) => {
+([maxHeader, maxOpts]) => {
+""" + PAGE_JS + r"""
   const sel = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[onclick],summary';
   window.__refN = window.__refN || 0;
-  const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const clip = (s, n) => { s = (s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const label = el => {
     if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return l.innerText; }
     const p = el.closest('label'); return p ? p.innerText : '';
   };
   const out = [];
   for (const el of document.querySelectorAll(sel)) {
-    if (out.length >= maxEl) break;
     if (el.disabled || !vis(el)) continue;
     if (!el.dataset.ref) el.dataset.ref = 'e' + (++window.__refN);
     const tag = el.tagName.toLowerCase(); let d;
     if (tag === 'a') d = `link "${clip(el.innerText || el.title || el.getAttribute('aria-label'), 60)}" -> ${el.getAttribute('href')}`;
     else if (tag === 'select') {
-      const opts = [...el.options].slice(0, 12).map(o => (o.selected ? '*' : '') + clip(o.textContent, 25) + (o.value !== o.textContent.trim() ? `=${clip(o.value, 20)}` : ''));
-      d = `select ${el.name || ''} "${clip(label(el) || el.getAttribute('aria-label'), 40)}" [${opts.join(' | ')}${el.options.length > 12 ? ' | …' : ''}]`;
+      const all = [...el.options], shown = all.slice(0, maxOpts).concat(all.slice(maxOpts).filter(o => o.selected));
+      const opts = shown.map(o => (o.selected ? '*' : '') + clip(o.textContent, 25) + (o.value !== o.textContent.trim() ? `=${clip(o.value, 20)}` : ''));
+      const more = all.length - shown.length;
+      d = `select ${el.name || ''} "${clip(label(el) || el.getAttribute('aria-label'), 40)}" [${opts.join(' | ')}${more > 0 ? ` | … (${more} more options not shown)` : ''}]`;
     } else if (tag === 'input' || tag === 'textarea') {
       const t = tag === 'textarea' ? 'textarea' : (el.type || 'text');
       if (t === 'submit' || t === 'button') d = `button "${clip(el.value, 40)}"`;
       else {
         const lab = clip(label(el) || el.getAttribute('aria-label') || el.placeholder, 40);
-        const val = (t === 'checkbox' || t === 'radio') ? (el.checked ? ' checked' : ' unchecked') + ` value=${clip(el.value, 20)}` : (el.value ? ` value="${clip(el.value, 40)}"` : '');
+        const val = (t === 'checkbox' || t === 'radio') ? (el.checked ? ' checked' : ' unchecked') + ` value=${clip(el.value, 20)}`
+          : (el.value ? ` value="${t === 'password' ? MASK : clip(el.value, 40)}"` : '');
         d = `${t} ${el.name || ''} "${lab}"${val}`;
       }
     } else d = `button "${clip(el.innerText || el.value || el.getAttribute('aria-label') || el.title, 50)}"`;
+    const pressed = el.getAttribute('aria-pressed'), selected = el.getAttribute('aria-selected');
+    if (pressed === 'true' || pressed === 'mixed') d += ' pressed';
+    else if (pressed === 'false') d += ' not-pressed';
+    if (selected === 'true') d += ' selected';
     if (tag !== 'a') {
       const x = [];
       if (el.id) x.push('#' + clip(el.id, 30));
@@ -56,24 +68,68 @@ _SNAPSHOT_JS = r"""
     out.push(`[${el.dataset.ref}] ${d}`);
   }
   const main = document.querySelector('main') || document.body;
-  let hdr = main === document.body ? [] : [...document.querySelectorAll('header, nav, [role=banner]')].filter(h => !main.contains(h));
-  hdr = hdr.filter(h => !hdr.some(o => o !== h && o.contains(h)));
+  const hdr = main === document.body ? [] : outside(main, [...document.querySelectorAll('header, nav, [role=banner]')]);
   const header = clip(hdr.map(h => h.innerText).join(' '), maxHeader);
-  return {title: document.title, url: location.href, header, elements: out, text: clip(main ? main.innerText : '', maxText)};
+  const notice = notices(document, main).map(n => n.err && !/^error\b/i.test(n.text) ? 'error: ' + n.text : n.text).join(' / ');
+  return {title: document.title, url: location.href, header, notice, elements: out, text: pageText(main, false)};
 }
 """
 
 
-def render_snapshot(s: dict) -> str:
+def _text_parts(text: str, n: int) -> list[str]:
+    """Page text in parts of at most n chars, split at line ends (a longer line is split inside)."""
+    parts, cur = [], ""
+    for line in text.split("\n"):
+        while len(line) > n:
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(line[:n])
+            line = line[n:]
+        if cur and len(cur) + 1 + len(line) > n:
+            parts.append(cur)
+            cur = ""
+        cur = f"{cur}\n{line}" if cur else line
+    return parts + [cur] if cur or not parts else parts
+
+
+def render_snapshot(s: dict, part: int = 1) -> str:
+    """The snapshot as text. A page with more than max_elements elements or max_text chars of text is shown in parts;
+    every part says what it leaves out and how to see it (browser_snapshot with part=N), nothing is cut silently."""
+    cfg = config.CFG
     header = f"header: {s['header']}\n" if s.get("header") else ""  # absent in older snapshot producers
-    return f"title: {s['title']}\nurl: {s['url']}\n{header}elements:\n" + "\n".join(s["elements"]) + f"\ntext:\n{s['text']}"
+    els, ne = s["elements"], max(1, cfg.max_elements)
+    texts = _text_parts(s["text"], max(1, cfg.max_text))
+    n_parts = max(-(-len(els) // ne), len(texts), 1)
+    head = f"title: {s['title']}\nurl: {s['url']}\n{header}{_notice(s)}"
+    if not 1 <= part <= n_parts:
+        return head + f"(part {part} does not exist: this page has {n_parts} part{'s' if n_parts > 1 else ''})"
+    shown = els[(part - 1) * ne: part * ne]
+    lines = [head + (f"(page part {part} of {n_parts})\n" if n_parts > 1 else "") + "elements:", *(shown or [""])]
+    if len(shown) < len(els):
+        first = (part - 1) * ne + 1
+        more = f"; call browser_snapshot with part={part + 1} for the next ones" if part * ne < len(els) else ""
+        lines.append(f"(elements {first}-{first + len(shown) - 1} of {len(els)} listed{more})" if shown
+                     else f"(all {len(els)} elements were listed in earlier parts)")
+    text = texts[part - 1] if part <= len(texts) else ""
+    lines.append("text:\n" + text if text or part == 1 else "text:\n(all page text was shown in earlier parts)")
+    if len(texts) > 1 and part < len(texts):
+        rest = sum(len(t) for t in texts[part:])
+        lines.append(f"(page text part {part} of {len(texts)}: {rest} more chars not shown; "
+                     f"call browser_snapshot with part={part + 1} to read on)")
+    return "\n".join(lines)
+
+
+def _notice(s: dict) -> str:
+    """The page's status/error message line (a flash banner outside <main>), if any."""
+    return f"notice: {s['notice']}\n" if s.get("notice") else ""
 
 
 def _text_diff(old: str, new: str, context: int = 4, limit: int = 800) -> str | None:
     """Changed word runs of the page text with a few words of context; None if the text mostly changed."""
     if old == new:
         return ""
-    a, b = old.split(" "), new.split(" ")
+    a, b = old.split(), new.split()  # page text is one line per row: compare words
     sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
     if sm.ratio() < 0.6:
         return None
@@ -103,12 +159,14 @@ def render_diff(prev: dict | None, cur: dict) -> str | None:
         return None
     lines = [f"title: {cur['title']}", f"url: {cur['url']}",
              "same page as before: only changes are shown, all other elements and refs are unchanged"]
+    if cur.get("notice"):
+        lines.append(_notice(cur).rstrip("\n"))
     if changed:
         lines += ["changed elements:", *changed]
     if removed:
         lines.append("removed elements: " + " ".join(removed))
     lines.append("text changes:\n" + text if text else "text: unchanged")
-    if not changed and not removed and not text:
+    if not changed and not removed and not text and not cur.get("notice"):
         lines.append("(nothing visible changed)")
     return "\n".join(lines)
 
@@ -135,17 +193,16 @@ class BrowserSession:
         while self._inflight and asyncio.get_running_loop().time() < t_end:
             await asyncio.sleep(0.05)
 
-    async def snapshot(self, after_action: bool = False) -> str:
-        """The page as text. after_action (a click/type/select, with diff_snapshots on): only what changed, when
-        the page is the same one as in the previous snapshot."""
+    async def snapshot(self, after_action: bool = False, part: int = 1) -> str:
+        """The page as text (part N of a long page). after_action (a click/type/select, with diff_snapshots on):
+        only what changed, when the page is the same one as in the previous snapshot."""
         await self._settle()
-        cfg = config.CFG
         for _ in range(3):  # retry if a navigation destroys the execution context mid-evaluate
             try:
-                cur = await self.page.evaluate(_SNAPSHOT_JS, [cfg.max_elements, cfg.max_text, MAX_HEADER])
-                diff = render_diff(self._last, cur) if after_action and cfg.diff_snapshots else None
+                cur = await self.page.evaluate(_SNAPSHOT_JS, [MAX_HEADER, MAX_OPTIONS])
+                diff = render_diff(self._last, cur) if after_action and config.CFG.diff_snapshots else None
                 self._last = cur
-                return diff or render_snapshot(cur)
+                return diff or render_snapshot(cur, part)
             except Exception:
                 await self.page.wait_for_timeout(300)
         return f"title: ?\nurl: {self.page.url}\n(snapshot failed)"
@@ -176,22 +233,58 @@ class BrowserSession:
             await loc.select_option(label=value, timeout=3000)
         return await self.snapshot(after_action=True)
 
+    async def target_id(self) -> str:
+        """The page's CDP target id (a browser-recall MCP session is bound to it)."""
+        cdp = await self.context.new_cdp_session(self.page)
+        try:
+            return (await cdp.send("Target.getTargetInfo"))["targetInfo"]["targetId"]
+        finally:
+            await cdp.detach()
+
     async def close(self):
         await self.context.close()
 
 
 class BrowserPool:
-    """Owns the Playwright driver and one Chromium; hands out isolated sessions."""
+    """Owns the Playwright driver and one Chromium; hands out isolated sessions. With recall_backend "browser_recall"
+    (harness config) the Chromium gets a remote-debugging port and the pool runs one browser-recall daemon recording
+    it, started on first use (recall_session); its DB lives in a temp dir for the pool's lifetime."""
 
-    def __init__(self, headless: bool = True):
+    def __init__(self, headless: bool = True, recall_backend: str | None = None):
         self.headless = headless
+        self.recall_backend = recall_backend or config.CFG.recall_backend
         self._pw = None
         self.browser: Browser | None = None
+        self.cdp_port: int | None = None
+        self.daemon: Daemon | None = None
+        self._daemon_lock = asyncio.Lock()
 
     async def start(self):
         self._pw = await async_playwright().start()
-        self.browser = await self._pw.chromium.launch(headless=self.headless)
+        args = []
+        if self.recall_backend == "browser_recall":
+            self.cdp_port = free_port()
+            args.append(f"--remote-debugging-port={self.cdp_port}")
+        self.browser = await self._pw.chromium.launch(headless=self.headless, args=args)
         return self
+
+    async def recall_daemon(self) -> Daemon:
+        """The pool's browser-recall daemon (started on the first call)."""
+        if self.cdp_port is None:
+            raise RuntimeError(f"recall_backend is {self.recall_backend!r}: this pool's browser is not recorded")
+        async with self._daemon_lock:
+            if self.daemon is None:
+                self.daemon = await asyncio.to_thread(Daemon(self.cdp_port).start)
+        return self.daemon
+
+    async def recall_session(self, session: BrowserSession | None = None, *, sites: dict[str, str] | None = None,
+                             stores: list[str] | None = None, write_store: str | None = None) -> RecallMCP:
+        """A new MCP session (one per episode), bound to `session`'s page, the sites and the card stores it reads
+        and writes. Close it with `await m.close()` when the episode ends."""
+        m = await (await self.recall_daemon()).session()
+        await m.bind(target_id=await session.target_id() if session else None, sites=sites, stores=stores,
+                     write_store=write_store, max_resp_get=config.CFG.max_resp_get)
+        return m
 
     async def new_session(self, cookies: list[dict] | None = None) -> BrowserSession:
         ctx = await self.browser.new_context(viewport={"width": 1280, "height": 900})
@@ -200,6 +293,9 @@ class BrowserPool:
         return BrowserSession(ctx, await ctx.new_page())
 
     async def stop(self):
+        if self.daemon:
+            await asyncio.to_thread(self.daemon.stop)
+            self.daemon = None
         if self.browser:
             await self.browser.close()
         if self._pw:

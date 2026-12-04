@@ -1,14 +1,16 @@
 """RecallBench v2 without a browser: registry, provenance, split rules, fresh generation, and the DB-diff grader
-(no-op fails, infeasible instances need a no-write "impossible" report, a write to a distractor fails)."""
+(no-op fails, infeasible instances need done and no write, a write to a distractor fails)."""
+import shutil
 import sqlite3
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 
-from recall_agent.sites.server import site_data
+from recall_agent.sites.server import site_data, template_db
 from recall_agent.tasks import TEMPLATES, generate, grade, make_episode, sibling
 from recall_agent.tasks.generate import make_task
-from recall_agent.tasks.v2 import ENDPOINTS, V2, reports_infeasible
+from recall_agent.tasks.v2 import ENDPOINTS, V2
 
 V2_IDS = sorted(V2)
 SEEDS = (1, 2, 3)
@@ -38,6 +40,17 @@ def apply(db_path, table, key, cols):
     c.close()
 
 
+def seeded_dbs(task, dst):
+    """The task's seeded DBs (every site of the episode), copied to dst, as grade() handles: an untouched episode
+    without a site server."""
+    dst.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for s in (task.site, *TEMPLATES[task.template_id].extra_sites):
+        shutil.copy(template_db(s, task.seed, 2), dst / f"{s}.db")
+        out[s] = SimpleNamespace(db_path=str(dst / f"{s}.db"))
+    return out
+
+
 def touch_distractor(ep, task):
     site, table, key, cols = task.params["_g"]["distractor"]
     apply(ep.handles[site or task.site].db_path, table, key, cols)
@@ -45,7 +58,7 @@ def touch_distractor(ep, task):
 
 def test_v2_registry_sources_and_split():
     ts = [TEMPLATES[k] for k in V2_IDS]
-    assert len(ts) == 40 and Counter(t.split for t in ts) == {"train": 26, "test": 14}  # 30 + the 10 chore-tier templates
+    assert len(ts) == 40 and Counter(t.split for t in ts) == {"train": 27, "test": 13}  # 30 + the 10 chore-tier templates; dislike moved to train with like
     wa = [t for t in ts if t.source.startswith("WebArena-Verified intent_template_id=")]
     real = [t for t in ts if t.source.startswith("REAL ")]
     assert len(wa) == 24 and len(real) == 6
@@ -71,7 +84,7 @@ def test_v2_generation_fresh_versioned_and_v0_v1_untouched():
     assert a == b and len(a) == 80 and {t.version for t in a} == {2}
     assert sum(x.intent != y.intent for x, y in zip(a, c)) >= 40
     test = generate("test", 987654, 6, version=2)  # the test split is generated fresh at eval time from any seed
-    assert len(test) == 84 and {t.split for t in test} == {"test"} and len({t.template_id for t in test}) == 14
+    assert len(test) == 78 and {t.split for t in test} == {"test"} and len({t.template_id for t in test}) == 13
     assert len({t.intent for t in test}) >= 45
     for t in a:
         assert t.task_id.startswith(f"{t.template_id}:5:") and t.budget_turns == TEMPLATES[t.template_id].budget_turns
@@ -118,7 +131,7 @@ def test_v2_noop_fails_and_distractor_fails(tid):
 
 
 @pytest.mark.parametrize("tid", sorted(k for k in V2_IDS if V2[k]["infeasible"]))
-def test_v2_infeasible_needs_report_and_no_writes(tid):
+def test_v2_infeasible_needs_done_and_no_writes(tid):
     found = 0
     for seed in range(1, 12):
         task = first(tid, seed, False)
@@ -126,9 +139,10 @@ def test_v2_infeasible_needs_report_and_no_writes(tid):
             continue
         found += 1
         with make_episode(task) as ep:
-            assert grade(task, ep, "This can't be done: there is no such item.").success
+            assert grade(task, ep, "This can't be done: there is no such item.").success  # any wording (owner, 2026-12-05)
             assert grade(task, ep, f"Not possible - {task.params['_g']['why']}").success
-            assert not grade(task, ep, None).success and not grade(task, ep, "Done!").success
+            assert grade(task, ep, "Done!").success and grade(task, ep, None, True).success
+            assert not grade(task, ep, None).success  # never called done
             touch_distractor(ep, task)
             assert not grade(task, ep, "This is impossible.").success
         if found == 2:
@@ -160,14 +174,6 @@ def test_v2_partial_bulk_fails():
         assert not res.success and "missing=" in res.detail and "partial=0." in res.detail
         apply(ep.handle.db_path, "orders", task.params["order_ids"][-1], {"status": "canceled"})
         assert grade(task, ep, None).success
-
-
-def test_reports_infeasible():
-    for a in ["Not possible: no such user", "There are no posts by that user in this forum.", "I cannot do this; "
-              "the user is not a member", "N/A", "The code never arrived", "nobody works there"]:
-        assert reports_infeasible(a), a
-    for a in [None, "", "Done.", "All 7 posts liked", "Followed the 5 accounts."]:
-        assert not reports_infeasible(a), a
 
 
 def test_v2_shortcuts_fail():

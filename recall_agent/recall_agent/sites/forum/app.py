@@ -115,7 +115,7 @@ def create_app(db_path: str):
             c.execute("INSERT OR REPLACE INTO votes VALUES(?,?,?)", (me["id"], pid, value))
             c.execute("UPDATE posts SET score=score+? WHERE id=?", (value - (old[0] if old else 0), pid))
             score = c.execute("SELECT score FROM posts WHERE id=?", (pid,)).fetchone()[0]
-        return s.ok("Vote recorded", score=score, vote=value)
+        return s.ok("Vote recorded" if value else "Vote removed", score=score, vote=value)
 
     @app.post("/posts/{pid}/comments")
     async def comment(request: Request, pid: int):

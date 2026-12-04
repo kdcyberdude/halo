@@ -1,0 +1,9 @@
+{
+  "name": "pi-harness",
+  "private": true,
+  "description": "RecallBench agent harness on pi: extension (MCP tools under their own names, done) and the recall CLI for bash",
+  "engines": { "node": ">=22.19" },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0"
+  }
+}

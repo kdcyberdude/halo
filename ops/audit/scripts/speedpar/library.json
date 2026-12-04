@@ -1,0 +1,3267 @@
+{
+ "forum.wa25.like_user_forum": {
+  "task_id": "forum.wa25.like_user_forum:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-326487",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/cooking",
+    "origin": "http://127.0.0.1:60927",
+    "body_type": "",
+    "params": [
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/cooking; recorded for: \"Like all submissions created by pine_singh17 in forum cooking\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/cooking"
+   },
+   {
+    "id": "forum-2b2f04",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/api/posts/{post_id}/vote",
+    "origin": "http://127.0.0.1:60927",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "post_id",
+      "source": "path",
+      "type": "int",
+      "example": "165",
+      "required": true
+     },
+     {
+      "name": "direction",
+      "source": "json",
+      "type": "int",
+      "example": 1,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /posts/{post_id}; recorded for: \"Like all submissions created by pine_singh17 in forum cooking\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "score",
+      "vote"
+     ]
+    },
+    "page": "/posts/165"
+   }
+  ]
+ },
+ "forum.wa24.downvote_top_k": {
+  "task_id": "forum.wa24.downvote_top_k:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-92b73a",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/retrocomputing",
+    "origin": "http://127.0.0.1:60929",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Thumbs down the top 5 post ever in retrocomputing.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "forum-2b2f04",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/api/posts/{post_id}/vote",
+    "origin": "http://127.0.0.1:60929",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "post_id",
+      "source": "path",
+      "type": "int",
+      "example": "373",
+      "required": true
+     },
+     {
+      "name": "direction",
+      "source": "json",
+      "type": "int",
+      "example": -1,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /posts/{post_id}; recorded for: \"Thumbs down the top 5 post ever in retrocomputing.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "score",
+      "vote"
+     ]
+    },
+    "page": "/posts/373"
+   }
+  ]
+ },
+ "forum.wa22.upvote_newest": {
+  "task_id": "forum.wa22.upvote_newest:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-2b2f04",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/api/posts/{post_id}/vote",
+    "origin": "http://127.0.0.1:60931",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "post_id",
+      "source": "path",
+      "type": "int",
+      "example": "199",
+      "required": true
+     },
+     {
+      "name": "direction",
+      "source": "json",
+      "type": "int",
+      "example": 1,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /posts/{post_id}; recorded for: \"Upvote the newest 11 posts in cycling forum\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "score",
+      "vote"
+     ]
+    },
+    "page": "/posts/199"
+   },
+   {
+    "id": "forum-21fec7",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/cycling",
+    "origin": "http://127.0.0.1:60931",
+    "body_type": "",
+    "params": [
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/cycling; recorded for: \"Upvote the newest 11 posts in cycling forum\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/cycling"
+   }
+  ]
+ },
+ "forum.wa6.bio": {
+  "task_id": "forum.wa6.bio:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-c63288",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/settings",
+    "origin": "http://127.0.0.1:60933",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "bio",
+      "source": "form",
+      "type": "str",
+      "example": "Coffee, code and climbing (woodworking fan since 2004)",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /settings; recorded for: \"Change my bio to \"Coffee, code and climbing (woodworking fan since 2004)\" in the discussion forum\"",
+    "success": {
+     "status": 303,
+     "redirect": "/u/raven_ito82"
+    },
+    "page": "/settings"
+   }
+  ]
+ },
+ "forum.wa19.post_in_forums": {
+  "task_id": "forum.wa19.post_in_forums:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-4bbefa",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/submit",
+    "origin": "http://127.0.0.1:60935",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "forum_id",
+      "source": "form",
+      "type": "int",
+      "example": "8",
+      "required": true
+     },
+     {
+      "name": "title",
+      "source": "form",
+      "type": "str",
+      "example": "How could large language models help hobbyists like us? (43)",
+      "required": false
+     },
+     {
+      "name": "body",
+      "source": "form",
+      "type": "str",
+      "example": "",
+      "required": false,
+      "default": ""
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /submit; recorded for: \"Post in each of the woodworking, cycling, knitting, baking and boardgames forums with title \"How could large language models help hobbyists like us? (43)\"\"",
+    "success": {
+     "status": 303,
+     "redirect": "/posts/{id}"
+    },
+    "page": "/submit"
+   }
+  ]
+ },
+ "forge.wa330.follow": {
+  "task_id": "forge.wa330.follow:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-aa242b",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/users",
+    "origin": "http://127.0.0.1:60937",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "sami.novak",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Follow [\"ines.weber\", \"rafael.torres\", \"zara.larsen\", \"olga.torres\", \"rosa.schmidt7\", \"lars.torres\", \"noor.wright2\", \"sami.novak\"] on Forge\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "forge-00eacd",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/api/users/{user_id}/follow",
+    "origin": "http://127.0.0.1:60937",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "user_id",
+      "source": "path",
+      "type": "int",
+      "example": "33",
+      "required": true
+     },
+     {
+      "name": "follow",
+      "source": "json",
+      "type": "bool",
+      "example": true,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /users/{user_id}; recorded for: \"Follow [\"ines.weber\", \"rafael.torres\", \"zara.larsen\", \"olga.torres\", \"rosa.schmidt7\", \"lars.torres\", \"noor.wright2\", \"sami.novak\"] on Forge\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true,
+      "following": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "following"
+     ]
+    },
+    "page": "/users/33"
+   }
+  ]
+ },
+ "forge.wa351.add_members": {
+  "task_id": "forge.wa351.add_members:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60940",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "hazel-ui",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Add the following users to repo hazel-ui as developer: \"tariq.vargas\", \"omar.bauer\", \"rosa.schmidt7\", \"jana.hansen5\", \"olga.torres\" and \"quinn.kim\"\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "forge-7dfa37",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/projects/{project_id}/members",
+    "origin": "http://127.0.0.1:60940",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "14",
+      "required": true
+     },
+     {
+      "name": "username",
+      "source": "form",
+      "type": "str",
+      "example": "quinn.kim",
+      "required": true
+     },
+     {
+      "name": "access_level",
+      "source": "form",
+      "type": "str",
+      "example": "Developer",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /projects/{project_id}/members; recorded for: \"Add the following users to repo hazel-ui as developer: \"tariq.vargas\", \"omar.bauer\", \"rosa.schmidt7\", \"jana.hansen5\", \"olga.torres\" and \"quinn.kim\"\"",
+    "success": {
+     "status": 303,
+     "redirect": "/projects/{project_id}/members"
+    },
+    "page": "/projects/14/members"
+   }
+  ]
+ },
+ "forge.wa293.invite_collaborators": {
+  "task_id": "forge.wa293.invite_collaborators:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60942",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "vale-core",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Invite valentina.hansen, uma.novak, sami.eriksen, farah.eriksen4, wei.novak, jana.hansen5, farah.sousa and rosa.ito as collaborator(s) to vale-core repo\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "forge-7dfa37",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/projects/{project_id}/members",
+    "origin": "http://127.0.0.1:60942",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "31",
+      "required": true
+     },
+     {
+      "name": "username",
+      "source": "form",
+      "type": "str",
+      "example": "rosa.ito",
+      "required": true
+     },
+     {
+      "name": "access_level",
+      "source": "form",
+      "type": "str",
+      "example": "Developer",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /projects/{project_id}/members; recorded for: \"Invite valentina.hansen, uma.novak, sami.eriksen, farah.eriksen4, wei.novak, jana.hansen5, farah.sousa and rosa.ito as collaborator(s) to vale-core repo\"",
+    "success": {
+     "status": 303,
+     "redirect": "/projects/{project_id}/members"
+    },
+    "page": "/projects/31/members"
+   }
+  ]
+ },
+ "forge.wa328.open_issue": {
+  "task_id": "forge.wa328.open_issue:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60944",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "pine-ui",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Open an issue with title \"WebAgent Support Plan (v2)\" to ask the team if they have any plan on supporting web agents in each of the respositories comet-bot, cin\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "forge-6ceba8",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/projects/{project_id}/issues",
+    "origin": "http://127.0.0.1:60944",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "7",
+      "required": true
+     },
+     {
+      "name": "title",
+      "source": "form",
+      "type": "str",
+      "example": "WebAgent Support Plan (v2)",
+      "required": false
+     },
+     {
+      "name": "description",
+      "source": "form",
+      "type": "str",
+      "example": "Opening this to ask the team if they have any plan on supporting web agents.",
+      "required": false
+     },
+     {
+      "name": "milestone_id",
+      "source": "form",
+      "type": "str",
+      "example": "",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /projects/{project_id}/issues/new; recorded for: \"Open an issue with title \"WebAgent Support Plan (v2)\" to ask the team if they have any plan on supporting web agents in each of the respositories comet-bot, cin\"",
+    "success": {
+     "status": 303,
+     "redirect": "/projects/{project_id}/issues/{id}"
+    },
+    "page": "/projects/7/issues/new"
+   }
+  ]
+ },
+ "forge.wa298.members_of_my_repo": {
+  "task_id": "forge.wa298.members_of_my_repo:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60947",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "mesa-infra",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Get the usernames of other users who have access to my repo mesa-infra\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   }
+  ]
+ },
+ "shop.wa257.cancel_orders": {
+  "task_id": "shop.wa257.cancel_orders:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-4b2074",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/orders",
+    "origin": "http://127.0.0.1:60949",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "int",
+      "example": "7754",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/orders; recorded for: \"Cancel order #7528, #7570, #7593, #7712 and #7754\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/orders"
+   },
+   {
+    "id": "shop-59df9c",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/orders/{order_id}/cancel",
+    "origin": "http://127.0.0.1:60949",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "order_id",
+      "source": "path",
+      "type": "int",
+      "example": "7754",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/orders/{order_id}; recorded for: \"Cancel order #7528, #7570, #7593, #7712 and #7754\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/orders/{order_id}"
+    },
+    "page": "/admin/orders/7754"
+   }
+  ]
+ },
+ "shop.wa280.notify": {
+  "task_id": "shop.wa280.notify:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-ce4f5c",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/customers",
+    "origin": "http://127.0.0.1:60951",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Chen Gupta",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/customers; recorded for: \"Notify Nikhil Ibrahim, Jana Park, Rafael Zhang and Chen Gupta in their most recent pending order with message \"we added a free gift to your order\"\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/customers"
+   },
+   {
+    "id": "shop-5909d2",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/api/orders/{order_id}/comments",
+    "origin": "http://127.0.0.1:60951",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "order_id",
+      "source": "path",
+      "type": "int",
+      "example": "7640",
+      "required": true
+     },
+     {
+      "name": "comment",
+      "source": "json",
+      "type": "str",
+      "example": "we added a free gift to your order",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /admin/orders/{order_id}; recorded for: \"Notify Nikhil Ibrahim, Jana Park, Rafael Zhang and Chen Gupta in their most recent pending order with message \"we added a free gift to your order\"\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "id"
+     ]
+    },
+    "page": "/admin/orders/7640"
+   }
+  ]
+ },
+ "shop.wa287.out_of_stock": {
+  "task_id": "shop.wa287.out_of_stock:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-03ad28",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/products",
+    "origin": "http://127.0.0.1:60953",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Tray",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/products; recorded for: \"Mark all Trays as out of stock\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/products"
+   },
+   {
+    "id": "shop-eb2651",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/api/products/{product_id}/stock",
+    "origin": "http://127.0.0.1:60953",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "product_id",
+      "source": "path",
+      "type": "int",
+      "example": "182",
+      "required": true
+     },
+     {
+      "name": "qty",
+      "source": "json",
+      "type": "int",
+      "example": 0,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /admin/products; recorded for: \"Mark all Trays as out of stock\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "qty"
+     ]
+    },
+    "page": "/admin/products"
+   }
+  ]
+ },
+ "shop.wa742.adjust_price": {
+  "task_id": "shop.wa742.adjust_price:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-03ad28",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/products",
+    "origin": "http://127.0.0.1:60955",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Merino",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Increase the price of all Merino products in the Apparel category by 15%\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "shop-23ab46",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/products/{product_id}/edit",
+    "origin": "http://127.0.0.1:60955",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "product_id",
+      "source": "path",
+      "type": "int",
+      "example": "227",
+      "required": true
+     },
+     {
+      "name": "name",
+      "source": "form",
+      "type": "str",
+      "example": "Breeze Merino Hoodie",
+      "required": false
+     },
+     {
+      "name": "category",
+      "source": "form",
+      "type": "str",
+      "example": "Apparel",
+      "required": false
+     },
+     {
+      "name": "price",
+      "source": "form",
+      "type": "float",
+      "example": "255.23",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/products/{product_id}/edit; recorded for: \"Increase the price of all Merino products in the Apparel category by 15%\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/products/{product_id}/edit"
+    },
+    "page": "/admin/products/227/edit"
+   },
+   {
+    "id": "shop-798e59",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/products",
+    "origin": "http://127.0.0.1:60955",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Merino",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/products; recorded for: \"Increase the price of all Merino products in the Apparel category by 15%\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/products"
+   }
+  ]
+ },
+ "shop.wa284.tracking": {
+  "task_id": "shop.wa284.tracking:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-4b2074",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/orders",
+    "origin": "http://127.0.0.1:60957",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "int",
+      "example": "7690",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/orders; recorded for: \"Update order #7511 with the DHL tracking number 49006593629, order #7612 with the DHL tracking number 11845861856, order #7506 with the Federal Express tracking\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/orders"
+   },
+   {
+    "id": "shop-a11f17",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/orders/{order_id}/shipments",
+    "origin": "http://127.0.0.1:60957",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "order_id",
+      "source": "path",
+      "type": "int",
+      "example": "7690",
+      "required": true
+     },
+     {
+      "name": "carrier",
+      "source": "form",
+      "type": "str",
+      "example": "USPS",
+      "required": true
+     },
+     {
+      "name": "tracking",
+      "source": "form",
+      "type": "int",
+      "example": "92998822246",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/orders/{order_id}; recorded for: \"Update order #7511 with the DHL tracking number 49006593629, order #7612 with the DHL tracking number 11845861856, order #7506 with the Federal Express tracking\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/orders/{order_id}"
+    },
+    "page": "/admin/orders/7690"
+   }
+  ]
+ },
+ "shop.wa368.sku_units_left": {
+  "task_id": "shop.wa368.sku_units_left:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-942a58",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/products",
+    "origin": "http://127.0.0.1:60959",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "qty",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/products; recorded for: \"Give me the SKU of the products that have 39 units left\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/products"
+   },
+   {
+    "id": "shop-e23a1e",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/products",
+    "origin": "http://127.0.0.1:60959",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "qty",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "20",
+      "required": true
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/products; recorded for: \"Give me the SKU of the products that have 39 units left\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/products"
+   }
+  ]
+ },
+ "network.real_networkin10.connect_n": {
+  "task_id": "network.real_networkin10.connect_n:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "network-fa80a6",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/people",
+    "origin": "http://127.0.0.1:60962",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Glacier Capital",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Connect with 6 new people who work at Glacier Capital.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "network-522b4c",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/api/invitations",
+    "origin": "http://127.0.0.1:60962",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "recipient_id",
+      "source": "json",
+      "type": "int",
+      "example": 136,
+      "required": true
+     },
+     {
+      "name": "message",
+      "source": "json",
+      "type": "str",
+      "example": "",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /people/{id}; recorded for: \"Connect with 6 new people who work at Glacier Capital.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "id"
+     ]
+    },
+    "page": "/people/136"
+   }
+  ]
+ },
+ "network.real_networkin6.invite_role_city": {
+  "task_id": "network.real_networkin6.invite_role_city:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "network-fa80a6",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/people",
+    "origin": "http://127.0.0.1:60964",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Product Manager",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Invite every Product Manager living in Chicago to connect, except people you are already connected with or have a pending invitation with.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "network-522b4c",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/api/invitations",
+    "origin": "http://127.0.0.1:60964",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "recipient_id",
+      "source": "json",
+      "type": "int",
+      "example": 222,
+      "required": true
+     },
+     {
+      "name": "message",
+      "source": "json",
+      "type": "str",
+      "example": "",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /people/{id}; recorded for: \"Invite every Product Manager living in Chicago to connect, except people you are already connected with or have a pending invitation with.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "id"
+     ]
+    },
+    "page": "/people/222"
+   },
+   {
+    "id": "network-aa329e",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/people",
+    "origin": "http://127.0.0.1:60964",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Product Manager",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "4",
+      "required": true
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /people; recorded for: \"Invite every Product Manager living in Chicago to connect, except people you are already connected with or have a pending invitation with.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/people"
+   }
+  ]
+ },
+ "mail.real_gomail1.delete_brand": {
+  "task_id": "mail.real_gomail1.delete_brand:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "mail-ad4cd5",
+    "site": "mail",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60966",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "parcelo.com",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Delete all Parcelo related emails\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "mail-46e8c2",
+    "site": "mail",
+    "method": "POST",
+    "url_pattern": "/m/{m_id}/delete",
+    "origin": "http://127.0.0.1:60966",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "m_id",
+      "source": "path",
+      "type": "int",
+      "example": "24",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /m/{m_id}; recorded for: \"Delete all Parcelo related emails\"",
+    "success": {
+     "status": 303,
+     "redirect": "/"
+    },
+    "page": "/m/24"
+   }
+  ]
+ },
+ "mail.real_gomail21.snooze_label": {
+  "task_id": "mail.real_gomail21.snooze_label:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "mail-9ba096",
+    "site": "mail",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60968",
+    "body_type": "",
+    "params": [
+     {
+      "name": "label",
+      "source": "query",
+      "type": "str",
+      "example": "finance",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Snooze all \"finance\" emails for the next 10 days\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "mail-4d7026",
+    "site": "mail",
+    "method": "POST",
+    "url_pattern": "/api/messages/{message_id}/snooze",
+    "origin": "http://127.0.0.1:60968",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "message_id",
+      "source": "path",
+      "type": "int",
+      "example": "3",
+      "required": true
+     },
+     {
+      "name": "until",
+      "source": "json",
+      "type": "str",
+      "example": "2026-12-14",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /m/{message_id}; recorded for: \"Snooze all \"finance\" emails for the next 10 days\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "until"
+     ]
+    },
+    "page": "/m/3"
+   }
+  ]
+ },
+ "network.chore.role_outreach": {
+  "task_id": "network.chore.role_outreach:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "network-fa80a6",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/people",
+    "origin": "http://127.0.0.1:60970",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Account Executive at Falcon Logistics",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Send a connection request to every Account Executive at River Analytics, Hazel Labs, Orbit Logistics, Apex Studio, Harbor Robotics and Falcon Logistics, except \"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "network-522b4c",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/api/invitations",
+    "origin": "http://127.0.0.1:60970",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "recipient_id",
+      "source": "json",
+      "type": "int",
+      "example": 262,
+      "required": true
+     },
+     {
+      "name": "message",
+      "source": "json",
+      "type": "str",
+      "example": "Hi Luca, I am exploring new roles and Falcon Logistics is high on my list. Could we connect?",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /people/{id}; recorded for: \"Send a connection request to every Account Executive at River Analytics, Hazel Labs, Orbit Logistics, Apex Studio, Harbor Robotics and Falcon Logistics, except \"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "id"
+     ]
+    },
+    "page": "/people/262"
+   }
+  ]
+ },
+ "shop.chore.cancel_low_stock": {
+  "task_id": "shop.chore.cancel_low_stock:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-675e70",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/reports/{report_slug}",
+    "origin": "http://127.0.0.1:60973",
+    "body_type": "",
+    "params": [
+     {
+      "name": "report_slug",
+      "source": "path",
+      "type": "str",
+      "example": "low-stock",
+      "required": true
+     },
+     {
+      "name": "below",
+      "source": "query",
+      "type": "int",
+      "example": "12",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/reports/{report_slug}; recorded for: \"Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment \"Canceled: <product name> is low on stock\" to eac\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/reports/low-stock"
+   },
+   {
+    "id": "shop-d89067",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/reports/ordered",
+    "origin": "http://127.0.0.1:60973",
+    "body_type": "",
+    "params": [
+     {
+      "name": "status",
+      "source": "query",
+      "type": "str",
+      "example": "pending",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/reports/ordered; recorded for: \"Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment \"Canceled: <product name> is low on stock\" to eac\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/reports/ordered"
+   },
+   {
+    "id": "shop-4b2074",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/orders",
+    "origin": "http://127.0.0.1:60973",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "int",
+      "example": "7764",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/orders; recorded for: \"Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment \"Canceled: <product name> is low on stock\" to eac\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/orders"
+   },
+   {
+    "id": "shop-59df9c",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/orders/{order_id}/cancel",
+    "origin": "http://127.0.0.1:60973",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "order_id",
+      "source": "path",
+      "type": "int",
+      "example": "7764",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/orders/{order_id}; recorded for: \"Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment \"Canceled: <product name> is low on stock\" to eac\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/orders/{order_id}"
+    },
+    "page": "/admin/orders/7764"
+   },
+   {
+    "id": "shop-5909d2",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/api/orders/{order_id}/comments",
+    "origin": "http://127.0.0.1:60973",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "order_id",
+      "source": "path",
+      "type": "int",
+      "example": "7764",
+      "required": true
+     },
+     {
+      "name": "comment",
+      "source": "json",
+      "type": "str",
+      "example": "Canceled: Coastal Bamboo Tee is low on stock",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /admin/orders/{order_id}; recorded for: \"Cancel every pending order that contains a product with fewer than 12 units left in stock, and add the comment \"Canceled: <product name> is low on stock\" to eac\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "id"
+     ]
+    },
+    "page": "/admin/orders/7764"
+   }
+  ]
+ },
+ "shop.wca10160.total_completed": {
+  "task_id": "shop.wca10160.total_completed:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-ce4f5c",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/customers",
+    "origin": "http://127.0.0.1:60976",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Zofia Wright",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/customers; recorded for: \"What is the total cost for completed orders that Nikhil Patel and Zofia Wright purchased?\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/customers"
+   }
+  ]
+ },
+ "forge.chore.staff_by_workload": {
+  "task_id": "forge.chore.staff_by_workload:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60978",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "iris-infra",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Add everyone who currently has an open issue assigned to them in the hazel-ui repo as a member of the iris-infra repo: as Maintainer if they have 3 or more open\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "forge-21421a",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/projects/{project_id}/issues",
+    "origin": "http://127.0.0.1:60978",
+    "body_type": "",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "14",
+      "required": true
+     },
+     {
+      "name": "state",
+      "source": "query",
+      "type": "str",
+      "example": "open",
+      "required": false
+     },
+     {
+      "name": "label",
+      "source": "query",
+      "type": "str",
+      "example": "",
+      "required": false
+     },
+     {
+      "name": "assignee",
+      "source": "query",
+      "type": "str",
+      "example": "zara.yilmaz",
+      "required": false
+     },
+     {
+      "name": "milestone",
+      "source": "query",
+      "type": "str",
+      "example": "",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /projects/{project_id}/issues; recorded for: \"Add everyone who currently has an open issue assigned to them in the hazel-ui repo as a member of the iris-infra repo: as Maintainer if they have 3 or more open\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/projects/14/issues"
+   },
+   {
+    "id": "forge-7dfa37",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/projects/{project_id}/members",
+    "origin": "http://127.0.0.1:60978",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "43",
+      "required": true
+     },
+     {
+      "name": "username",
+      "source": "form",
+      "type": "str",
+      "example": "zara.yilmaz",
+      "required": false
+     },
+     {
+      "name": "access_level",
+      "source": "form",
+      "type": "str",
+      "example": "Developer",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /projects/{project_id}/members; recorded for: \"Add everyone who currently has an open issue assigned to them in the hazel-ui repo as a member of the iris-infra repo: as Maintainer if they have 3 or more open\"",
+    "success": {
+     "status": 303,
+     "redirect": "/projects/{project_id}/members"
+    },
+    "page": "/projects/43/members"
+   }
+  ]
+ },
+ "forum.wca30190.upvote_above_avg": {
+  "task_id": "forum.wca30190.upvote_above_avg:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-e70438",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/cooking",
+    "origin": "http://127.0.0.1:60980",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in forum cooking.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "forum-2b2f04",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/api/posts/{post_id}/vote",
+    "origin": "http://127.0.0.1:60980",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "post_id",
+      "source": "path",
+      "type": "int",
+      "example": "140",
+      "required": true
+     },
+     {
+      "name": "direction",
+      "source": "json",
+      "type": "int",
+      "example": 1,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /posts/{post_id}; recorded for: \"Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in forum cooking.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "score",
+      "vote"
+     ]
+    },
+    "page": "/posts/140"
+   },
+   {
+    "id": "forum-00322d",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/cooking",
+    "origin": "http://127.0.0.1:60980",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/cooking; recorded for: \"Upvote all posts among the top 20 most voted that have a number of comments above the average (of those 20 posts) in forum cooking.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/cooking"
+   }
+  ]
+ },
+ "forum.wca30120.top_in_both": {
+  "task_id": "forum.wca30120.top_in_both:900:0",
+  "split": "train",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-e70438",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/cooking",
+    "origin": "http://127.0.0.1:60982",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/cooking; recorded for: \"Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/cooking"
+   },
+   {
+    "id": "forum-00322d",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/cooking",
+    "origin": "http://127.0.0.1:60982",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/cooking; recorded for: \"Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/cooking"
+   },
+   {
+    "id": "forum-5937f2",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/photography",
+    "origin": "http://127.0.0.1:60982",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/photography; recorded for: \"Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/photography"
+   },
+   {
+    "id": "forum-6cca34",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/photography",
+    "origin": "http://127.0.0.1:60982",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/photography; recorded for: \"Find all users who have a post in the top 20 by votes in both forum cooking and forum photography. If there are multiple users, separate them with commas like u\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/photography"
+   }
+  ]
+ },
+ "forum.wa1510.dislike_user_forum": {
+  "task_id": "forum.wa1510.dislike_user_forum:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-2b2f04",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/api/posts/{post_id}/vote",
+    "origin": "http://127.0.0.1:60985",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "post_id",
+      "source": "path",
+      "type": "int",
+      "example": "221",
+      "required": true
+     },
+     {
+      "name": "direction",
+      "source": "json",
+      "type": "int",
+      "example": -1,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /posts/{post_id}; recorded for: \"DisLike all submissions created by oak_meyer15 in forum cycling\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "score",
+      "vote"
+     ]
+    },
+    "page": "/posts/221"
+   },
+   {
+    "id": "forum-5a54ac",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/u/{u_slug}",
+    "origin": "http://127.0.0.1:60985",
+    "body_type": "",
+    "params": [
+     {
+      "name": "u_slug",
+      "source": "path",
+      "type": "str",
+      "example": "oak_meyer15",
+      "required": true
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /u/{u_slug}; recorded for: \"DisLike all submissions created by oak_meyer15 in forum cycling\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/u/oak_meyer15"
+   }
+  ]
+ },
+ "forum.wa4.subscribe_from_post": {
+  "task_id": "forum.wa4.subscribe_from_post:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-3e9aa8",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/{f_slug}",
+    "origin": "http://127.0.0.1:60987",
+    "body_type": "",
+    "params": [
+     {
+      "name": "f_slug",
+      "source": "path",
+      "type": "str",
+      "example": "homelab",
+      "required": true
+     },
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "top",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Subscribe to the \"aquariums\", \"woodworking\", \"chess\" and \"homelab\" forums from the page of the all time top post in each of those forums.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "forum-de1dc7",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/api/forums/{forum_id}/subscribe",
+    "origin": "http://127.0.0.1:60987",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "forum_id",
+      "source": "path",
+      "type": "int",
+      "example": "9",
+      "required": true
+     },
+     {
+      "name": "subscribe",
+      "source": "json",
+      "type": "bool",
+      "example": true,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /posts/{id}; recorded for: \"Subscribe to the \"aquariums\", \"woodworking\", \"chess\" and \"homelab\" forums from the page of the all time top post in each of those forums.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true,
+      "subscribed": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "subscribed"
+     ]
+    },
+    "page": "/posts/124"
+   }
+  ]
+ },
+ "forum.wa27.edit_add_line": {
+  "task_id": "forum.wa27.edit_add_line:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forum-5d1c68",
+    "site": "forum",
+    "method": "GET",
+    "url_pattern": "/f/birding",
+    "origin": "http://127.0.0.1:60989",
+    "body_type": "",
+    "params": [
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "2",
+      "required": true
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /f/birding; recorded for: \"Edit my posts in the birding forum by adding a line to the body that says \"UPDATE: solved, thanks everyone\"\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/f/birding"
+   },
+   {
+    "id": "forum-5fcf87",
+    "site": "forum",
+    "method": "POST",
+    "url_pattern": "/posts/{post_id}/edit",
+    "origin": "http://127.0.0.1:60989",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "post_id",
+      "source": "path",
+      "type": "int",
+      "example": "410",
+      "required": true
+     },
+     {
+      "name": "title",
+      "source": "form",
+      "type": "str",
+      "example": "Finally finished my birding mistakes to avoid",
+      "required": false
+     },
+     {
+      "name": "body",
+      "source": "form",
+      "type": "str",
+      "example": "Finally finished my birding mistakes to avoid. Curious what everyone here thinks.\r\nUPDATE: solved, thanks everyone",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /posts/{post_id}/edit; recorded for: \"Edit my posts in the birding forum by adding a line to the body that says \"UPDATE: solved, thanks everyone\"\"",
+    "success": {
+     "status": 303,
+     "redirect": "/posts/{post_id}"
+    },
+    "page": "/posts/410/edit"
+   }
+  ]
+ },
+ "forge.wa999.assign_issues": {
+  "task_id": "forge.wa999.assign_issues:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60991",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "lantern-sync",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Assign the issues regarding the \"needs-triage\" label that are still open in the lantern-sync repo to rafael.fischer.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "forge-21421a",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/projects/{project_id}/issues",
+    "origin": "http://127.0.0.1:60991",
+    "body_type": "",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "12",
+      "required": true
+     },
+     {
+      "name": "state",
+      "source": "query",
+      "type": "str",
+      "example": "open",
+      "required": false
+     },
+     {
+      "name": "label",
+      "source": "query",
+      "type": "str",
+      "example": "needs-triage",
+      "required": false
+     },
+     {
+      "name": "assignee",
+      "source": "query",
+      "type": "str",
+      "example": "",
+      "required": false
+     },
+     {
+      "name": "milestone",
+      "source": "query",
+      "type": "str",
+      "example": "",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /projects/{project_id}/issues; recorded for: \"Assign the issues regarding the \"needs-triage\" label that are still open in the lantern-sync repo to rafael.fischer.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/projects/12/issues"
+   },
+   {
+    "id": "forge-6d2ede",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/api/projects/{project_id}/issues/{issue_id}/assignee",
+    "origin": "http://127.0.0.1:60991",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "12",
+      "required": true
+     },
+     {
+      "name": "issue_id",
+      "source": "path",
+      "type": "int",
+      "example": "39",
+      "required": true
+     },
+     {
+      "name": "assignee_username",
+      "source": "json",
+      "type": "str",
+      "example": "rafael.fischer",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /projects/{project_id}/issues/{issue_id}; recorded for: \"Assign the issues regarding the \"needs-triage\" label that are still open in the lantern-sync repo to rafael.fischer.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "assignee"
+     ]
+    },
+    "page": "/projects/12/issues/39"
+   },
+   {
+    "id": "forge-5981d6",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/projects/{project_id}/issues",
+    "origin": "http://127.0.0.1:60991",
+    "body_type": "",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "12",
+      "required": true
+     },
+     {
+      "name": "state",
+      "source": "query",
+      "type": "str",
+      "example": "open",
+      "required": false
+     },
+     {
+      "name": "label",
+      "source": "query",
+      "type": "str",
+      "example": "needs-triage",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Assign the issues regarding the \"needs-triage\" label that are still open in the lantern-sync repo to rafael.fischer.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   }
+  ]
+ },
+ "forge.wa354.star_top": {
+  "task_id": "forge.wa354.star_top:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-55a549",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:60993",
+    "body_type": "",
+    "params": [
+     {
+      "name": "sort",
+      "source": "query",
+      "type": "str",
+      "example": "stars",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Star the top five most stared repos in Forge\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "forge-2b917d",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/api/projects/{project_id}/star",
+    "origin": "http://127.0.0.1:60993",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "2",
+      "required": true
+     },
+     {
+      "name": "star",
+      "source": "json",
+      "type": "bool",
+      "example": true,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /projects/{project_id}; recorded for: \"Star the top five most stared repos in Forge\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true,
+      "starred": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "starred",
+      "stars"
+     ]
+    },
+    "page": "/projects/2"
+   }
+  ]
+ },
+ "shop.wa246.delete_reviews": {
+  "task_id": "shop.wa246.delete_reviews:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-cdc900",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/reviews",
+    "origin": "http://127.0.0.1:60995",
+    "body_type": "",
+    "params": [
+     {
+      "name": "status",
+      "source": "query",
+      "type": "str",
+      "example": "pending",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/reviews; recorded for: \"Delete all pending negative reviews for Home products\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/reviews"
+   },
+   {
+    "id": "shop-71d90d",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/reviews/{review_id}/delete",
+    "origin": "http://127.0.0.1:60995",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "review_id",
+      "source": "path",
+      "type": "int",
+      "example": "182",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/reviews; recorded for: \"Delete all pending negative reviews for Home products\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/reviews"
+    },
+    "page": "/admin/reviews"
+   },
+   {
+    "id": "shop-d0fd01",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/reviews",
+    "origin": "http://127.0.0.1:60995",
+    "body_type": "",
+    "params": [
+     {
+      "name": "status",
+      "source": "query",
+      "type": "str",
+      "example": "pending",
+      "required": false
+     },
+     {
+      "name": "page",
+      "source": "query",
+      "type": "int",
+      "example": "3",
+      "required": true
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/reviews; recorded for: \"Delete all pending negative reviews for Home products\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/reviews"
+   }
+  ]
+ },
+ "shop.wa240.order_address": {
+  "task_id": "shop.wa240.order_address:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-ce4f5c",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/customers",
+    "origin": "http://127.0.0.1:60997",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Mateo Singh",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/customers; recorded for: \"Modify the address of every open (pending or processing) order of Mateo Singh to 18 Oak Avenue, Apartment 4B, Valencia, 19202\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/customers"
+   },
+   {
+    "id": "shop-d62a45",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/orders/{order_id}/address",
+    "origin": "http://127.0.0.1:60997",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "order_id",
+      "source": "path",
+      "type": "int",
+      "example": "1602",
+      "required": true
+     },
+     {
+      "name": "street",
+      "source": "form",
+      "type": "str",
+      "example": "18 Oak Avenue, Apartment 4B",
+      "required": false
+     },
+     {
+      "name": "city",
+      "source": "form",
+      "type": "str",
+      "example": "Valencia",
+      "required": false
+     },
+     {
+      "name": "postcode",
+      "source": "form",
+      "type": "int",
+      "example": "19202",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/orders/{order_id}/address; recorded for: \"Modify the address of every open (pending or processing) order of Mateo Singh to 18 Oak Avenue, Apartment 4B, Valencia, 19202\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/orders/{order_id}"
+    },
+    "page": "/admin/orders/1602/address"
+   }
+  ]
+ },
+ "shop.wa288.count_reviews_term": {
+  "task_id": "shop.wa288.count_reviews_term:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-a5c6db",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/reviews",
+    "origin": "http://127.0.0.1:61000",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "faded",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/reviews; recorded for: \"Get the total number of reviews that our store received so far that mention term \"faded\"\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/reviews"
+   }
+  ]
+ },
+ "network.real_networkin1.follow_companies": {
+  "task_id": "network.real_networkin1.follow_companies:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "network-dffd34",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/companies",
+    "origin": "http://127.0.0.1:61002",
+    "body_type": "",
+    "params": [
+     {
+      "name": "industry",
+      "source": "query",
+      "type": "str",
+      "example": "Media",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Follow every company in the Media industry that has more than 12000 followers, and also make sure to follow Horizon Analytics.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "network-daede8",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/api/companies/{companie_id}/follow",
+    "origin": "http://127.0.0.1:61002",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "companie_id",
+      "source": "path",
+      "type": "int",
+      "example": "27",
+      "required": true
+     },
+     {
+      "name": "follow",
+      "source": "json",
+      "type": "bool",
+      "example": true,
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /companies/{companie_id}; recorded for: \"Follow every company in the Media industry that has more than 12000 followers, and also make sure to follow Horizon Analytics.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true,
+      "following": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "following",
+      "followers"
+     ]
+    },
+    "page": "/companies/27"
+   },
+   {
+    "id": "network-981bbb",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/companies",
+    "origin": "http://127.0.0.1:61002",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "Horizon Analytics",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /companies; recorded for: \"Follow every company in the Media industry that has more than 12000 followers, and also make sure to follow Horizon Analytics.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/companies"
+   }
+  ]
+ },
+ "mail.real_otp.verify": {
+  "task_id": "mail.real_otp.verify:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "mail-ad4cd5",
+    "site": "mail",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:61005",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "int",
+      "example": "407737",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Finish the LinkUp security request \"Approve a sign-in from a new device\" (Galaxy S26 in Seattle) using the one-time code LinkUp emailed you: open LinkUp from th\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "network-84edad",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/settings/security/verify",
+    "origin": "http://127.0.0.1:61004",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "verification_id",
+      "source": "form",
+      "type": "int",
+      "example": "1",
+      "required": true
+     },
+     {
+      "name": "code",
+      "source": "form",
+      "type": "int",
+      "example": "407737",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /settings/security; recorded for: \"Finish the LinkUp security request \"Approve a sign-in from a new device\" (Galaxy S26 in Seattle) using the one-time code LinkUp emailed you: open LinkUp from th\"",
+    "success": {
+     "status": 303,
+     "redirect": "/settings/security"
+    },
+    "page": "/settings/security"
+   }
+  ]
+ },
+ "network.chore.cofounders": {
+  "task_id": "network.chore.cofounders:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "network-dffd34",
+    "site": "network",
+    "method": "GET",
+    "url_pattern": "/companies",
+    "origin": "http://127.0.0.1:61008",
+    "body_type": "",
+    "params": [
+     {
+      "name": "industry",
+      "source": "query",
+      "type": "str",
+      "example": "Healthcare",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Send a connection request to each co-founder of every company in the Healthcare industry that has more than 33000 followers, except people you are already conne\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "network-522b4c",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/api/invitations",
+    "origin": "http://127.0.0.1:61008",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "recipient_id",
+      "source": "json",
+      "type": "int",
+      "example": 491,
+      "required": true
+     },
+     {
+      "name": "message",
+      "source": "json",
+      "type": "str",
+      "example": "Hello Rosa, congratulations on what Willow Logistics has become. I would like to connect.",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /people/{id}; recorded for: \"Send a connection request to each co-founder of every company in the Healthcare industry that has more than 33000 followers, except people you are already conne\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "id"
+     ]
+    },
+    "page": "/people/491"
+   }
+  ]
+ },
+ "mail.chore.otp_batch": {
+  "task_id": "mail.chore.otp_batch:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "mail-ad4cd5",
+    "site": "mail",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:61011",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "int",
+      "example": "407737",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Finish these LinkUp security requests using the one-time codes LinkUp emailed you: \"Confirm your new email address\", \"Add a recovery phone number\", \"Change your\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "network-84edad",
+    "site": "network",
+    "method": "POST",
+    "url_pattern": "/settings/security/verify",
+    "origin": "http://127.0.0.1:61010",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "verification_id",
+      "source": "form",
+      "type": "int",
+      "example": "1",
+      "required": true
+     },
+     {
+      "name": "code",
+      "source": "form",
+      "type": "int",
+      "example": "407737",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /settings/security; recorded for: \"Finish these LinkUp security requests using the one-time codes LinkUp emailed you: \"Confirm your new email address\", \"Add a recovery phone number\", \"Change your\"",
+    "success": {
+     "status": 303,
+     "redirect": "/settings/security"
+    },
+    "page": "/settings/security"
+   },
+   {
+    "id": "mail-46e8c2",
+    "site": "mail",
+    "method": "POST",
+    "url_pattern": "/m/{m_id}/delete",
+    "origin": "http://127.0.0.1:61011",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "m_id",
+      "source": "path",
+      "type": "int",
+      "example": "152",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /m/{m_id}; recorded for: \"Finish these LinkUp security requests using the one-time codes LinkUp emailed you: \"Confirm your new email address\", \"Add a recovery phone number\", \"Change your\"",
+    "success": {
+     "status": 303,
+     "redirect": "/"
+    },
+    "page": "/m/152"
+   }
+  ]
+ },
+ "shop.chore.process_returns": {
+  "task_id": "shop.chore.process_returns:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "shop-5c908f",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/returns",
+    "origin": "http://127.0.0.1:61015",
+    "body_type": "",
+    "params": [
+     {
+      "name": "status",
+      "source": "query",
+      "type": "str",
+      "example": "pending",
+      "required": false
+     },
+     {
+      "name": "reason",
+      "source": "query",
+      "type": "str",
+      "example": "Wrong size",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Process every pending return request with the reason \"Wrong size\": approve it if its order is complete and the return was requested at most 45 days after the or\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   },
+   {
+    "id": "shop-4b2074",
+    "site": "shop",
+    "method": "GET",
+    "url_pattern": "/admin/orders",
+    "origin": "http://127.0.0.1:61015",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "int",
+      "example": "1646",
+      "required": true
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /admin/orders; recorded for: \"Process every pending return request with the reason \"Wrong size\": approve it if its order is complete and the return was requested at most 45 days after the or\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/admin/orders"
+   },
+   {
+    "id": "shop-f9c8b5",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/returns/{return_id}/reject",
+    "origin": "http://127.0.0.1:61015",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "return_id",
+      "source": "path",
+      "type": "int",
+      "example": "7008",
+      "required": true
+     },
+     {
+      "name": "note",
+      "source": "form",
+      "type": "str",
+      "example": "Not eligible for a return",
+      "required": false
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/returns/{return_id}; recorded for: \"Process every pending return request with the reason \"Wrong size\": approve it if its order is complete and the return was requested at most 45 days after the or\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/returns/{return_id}"
+    },
+    "page": "/admin/returns/7008"
+   },
+   {
+    "id": "shop-52e0ad",
+    "site": "shop",
+    "method": "POST",
+    "url_pattern": "/admin/returns/{return_id}/approve",
+    "origin": "http://127.0.0.1:61015",
+    "body_type": "form",
+    "params": [
+     {
+      "name": "return_id",
+      "source": "path",
+      "type": "int",
+      "example": "7004",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "body",
+     "field": "csrf_token",
+     "from": "input[name=\"csrf_token\"]"
+    },
+    "effect": "form POST from page /admin/returns/{return_id}; recorded for: \"Process every pending return request with the reason \"Wrong size\": approve it if its order is complete and the return was requested at most 45 days after the or\"",
+    "success": {
+     "status": 303,
+     "redirect": "/admin/returns/{return_id}"
+    },
+    "page": "/admin/returns/7004"
+   }
+  ]
+ },
+ "forge.chore.assign_to_author": {
+  "task_id": "forge.chore.assign_to_author:901:0",
+  "split": "test",
+  "sib_intent": null,
+  "cards": [
+   {
+    "id": "forge-ad4cd5",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/",
+    "origin": "http://127.0.0.1:61017",
+    "body_type": "",
+    "params": [
+     {
+      "name": "q",
+      "source": "query",
+      "type": "str",
+      "example": "lantern-sync",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /; recorded for: \"Assign every open issue in milestone \"Beta 2\" of the lantern-sync repo that has no assignee to the user who opened it.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/"
+   },
+   {
+    "id": "forge-21421a",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/projects/{project_id}/issues",
+    "origin": "http://127.0.0.1:61017",
+    "body_type": "",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "12",
+      "required": true
+     },
+     {
+      "name": "state",
+      "source": "query",
+      "type": "str",
+      "example": "open",
+      "required": false
+     },
+     {
+      "name": "label",
+      "source": "query",
+      "type": "str",
+      "example": "",
+      "required": false
+     },
+     {
+      "name": "assignee",
+      "source": "query",
+      "type": "str",
+      "example": "none",
+      "required": false
+     },
+     {
+      "name": "milestone",
+      "source": "query",
+      "type": "str",
+      "example": "Beta 2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page /projects/{project_id}/issues; recorded for: \"Assign every open issue in milestone \"Beta 2\" of the lantern-sync repo that has no assignee to the user who opened it.\"",
+    "success": {
+     "status": 200
+    },
+    "page": "/projects/12/issues"
+   },
+   {
+    "id": "forge-6d2ede",
+    "site": "forge",
+    "method": "POST",
+    "url_pattern": "/api/projects/{project_id}/issues/{issue_id}/assignee",
+    "origin": "http://127.0.0.1:61017",
+    "body_type": "json",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "12",
+      "required": true
+     },
+     {
+      "name": "issue_id",
+      "source": "path",
+      "type": "int",
+      "example": "14",
+      "required": true
+     },
+     {
+      "name": "assignee_username",
+      "source": "json",
+      "type": "str",
+      "example": "valentina.eriksen",
+      "required": true
+     }
+    ],
+    "csrf": {
+     "in": "header",
+     "field": "x-csrf-token",
+     "from": "meta[name=\"csrf-token\"]"
+    },
+    "effect": "fetch from page /projects/{project_id}/issues/{issue_id}; recorded for: \"Assign every open issue in milestone \"Beta 2\" of the lantern-sync repo that has no assignee to the user who opened it.\"",
+    "success": {
+     "status": 200,
+     "json": {
+      "ok": true
+     },
+     "keys": [
+      "ok",
+      "message",
+      "assignee"
+     ]
+    },
+    "page": "/projects/12/issues/14"
+   },
+   {
+    "id": "forge-24701c",
+    "site": "forge",
+    "method": "GET",
+    "url_pattern": "/projects/{project_id}/issues",
+    "origin": "http://127.0.0.1:61017",
+    "body_type": "",
+    "params": [
+     {
+      "name": "project_id",
+      "source": "path",
+      "type": "int",
+      "example": "12",
+      "required": true
+     },
+     {
+      "name": "state",
+      "source": "query",
+      "type": "str",
+      "example": "open",
+      "required": false
+     },
+     {
+      "name": "assignee",
+      "source": "query",
+      "type": "str",
+      "example": "none",
+      "required": false
+     },
+     {
+      "name": "milestone",
+      "source": "query",
+      "type": "str",
+      "example": "Beta 2",
+      "required": false
+     }
+    ],
+    "csrf": null,
+    "effect": "page GET from page ?; recorded for: \"Assign every open issue in milestone \"Beta 2\" of the lantern-sync repo that has no assignee to the user who opened it.\"",
+    "success": {
+     "status": 200
+    },
+    "page": ""
+   }
+  ]
+ }
+}

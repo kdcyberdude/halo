@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""recall: the browser's signed-in session from a shell or a script (the RecallBench pi harness puts this on PATH).
+
+  recall lookup SITE INTENT...           recorded request cards of a site (same as the recall_lookup tool)
+  recall replay CARD_ID ['JSON params']  send a card's request again with new values (same as recall_replay)
+  recall fetch URL [-X METHOD] [-d BODY] [-H 'Name: value']...
+                                         any request, sent from the open browser tab with its cookies
+  --json                                 print the full result as JSON (status, check_passed, final_url, response)
+
+Requests run inside the live browser tab, so session cookies are attached automatically; a request other than GET
+also gets the page's CSRF token (an X-CSRF-Token header, and the page's csrf field for a form body). A relative URL is
+resolved against the tab's current page. A body is sent as JSON if it looks like JSON, else as a form.
+From Python: subprocess.run(["recall", "replay", ...], capture_output=True).
+Needs RECALL_API (set by the harness).
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+
+def call(op: str, body: dict) -> dict:
+    api = os.environ.get("RECALL_API")
+    if not api:
+        sys.exit("recall: RECALL_API is not set (run inside the harness)")
+    req = urllib.request.Request(f"{api}/{op}", data=json.dumps(body).encode(), method="POST",
+                                 headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return {"text": f"error: {e.code} {e.read().decode(errors='replace')[:300]}", "error": True}
+
+
+def main(argv: list[str]) -> int:
+    as_json = "--json" in argv
+    argv = [a for a in argv if a != "--json"]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    op, rest = argv[0], argv[1:]
+    if op == "lookup" and len(rest) >= 2:
+        out = call("lookup", {"site": rest[0], "intent": " ".join(rest[1:])})
+    elif op == "replay" and rest:
+        try:
+            params = json.loads(rest[1]) if len(rest) > 1 else {}
+        except json.JSONDecodeError as e:
+            print(f"error: params are not valid JSON ({e})")
+            return 2
+        out = call("replay", {"card_id": rest[0], "params": params})
+    elif op == "fetch" and rest:
+        body, method, headers, url, i = None, None, {}, None, 0
+        while i < len(rest):
+            a = rest[i]
+            if a in ("-X", "--method"):
+                method, i = rest[i + 1], i + 2
+            elif a in ("-d", "--data"):
+                body, i = rest[i + 1], i + 2
+            elif a in ("-H", "--header"):
+                k, _, v = rest[i + 1].partition(":")
+                headers[k.strip()] = v.strip()
+                i += 2
+            else:
+                url, i = a, i + 1
+        if not url:
+            print("error: missing URL")
+            return 2
+        out = call("fetch", {"url": url, "method": method or ("POST" if body is not None else "GET"),
+                             "headers": headers, "body": body})
+    else:
+        print(__doc__.strip())
+        return 2
+    print(json.dumps(out, ensure_ascii=False) if as_json else out.get("text", ""))
+    return 1 if out.get("error") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

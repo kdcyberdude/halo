@@ -1,4 +1,4 @@
-"""RecallBench v2 chore tier without a browser: registry and provenance, budgets (par = clean replay turns + 1),
+"""RecallBench v2 chore tier without a browser: registry and provenance, budgets (par = ideal warm turns + 1),
 instance variety, target counts, and the grader on each chore template: a no-op scores 0, a complete set of writes
 passes, a partial one fails, and each template's characteristic near-miss (wrong per-item value, wrong target,
 look-alike answer) fails."""
@@ -9,6 +9,7 @@ import pytest
 
 from recall_agent.sites.server import site_data
 from recall_agent.tasks import TEMPLATES, generate, grade, make_episode
+from recall_agent.tasks.generate import canonical_goal, generate_with_shortfalls
 from recall_agent.tasks.v2 import CHORE_TEMPLATES, ENDPOINTS, V2
 from test_tasks_v2 import apply, first, touch_distractor
 
@@ -55,8 +56,8 @@ def test_chore_registry_split_sources_and_budgets():
     assert Counter(t.site for t in ts) == {"shop": 3, "forge": 2, "forum": 2, "network": 2, "mail": 1}
     assert [t.id for t in ts if t.extra_sites] == ["mail.chore.otp_batch"]
     assert sorted(t.id for t in ts if t.kind == "retrieve") == ["forum.wca30120.top_in_both", "shop.wca10160.total_completed"]
-    for t in ts:  # eval's par (budget // 2 + 1) is the clean replay plan plus one turn
-        assert t.budget_turns // 2 + 1 == V2[t.id]["clean_turns"] + 1 and V2[t.id]["plan"].startswith("lookup"), t.id
+    for t in ts:  # eval's par is the ideal warm plan plus one turn, within the budget
+        assert V2[t.id]["ideal_turns"] + 1 <= t.budget_turns and V2[t.id]["plan"].startswith("lookup"), t.id
     # two different mutating endpoints in one task
     assert {k for k in CHORE_TEMPLATES if len(ENDPOINTS[k]) == 2} == {
         "shop.chore.cancel_low_stock", "shop.chore.process_returns", "mail.chore.otp_batch"}
@@ -68,7 +69,7 @@ def test_chore_registry_split_sources_and_budgets():
 
 
 def test_chore_generated_with_the_other_v2_templates():
-    for split, n in (("train", 26), ("test", 14), ("all", 40)):
+    for split, n in (("train", 27), ("test", 13), ("all", 40)):
         tasks = generate(split, 5, 2, version=2)
         assert len({t.template_id for t in tasks}) == n and len(tasks) == 2 * n
         assert {t.template_id for t in tasks} >= {k for k in CHORE_TEMPLATES if split in (TEMPLATES[k].split, "all")}
@@ -79,11 +80,13 @@ def test_chore_instances_vary_and_sizes():
     sizes, infeasible = {k: [] for k in CHORE_TEMPLATES}, Counter()
     for seed in SEEDS:
         by = {}
-        for t in generate("all", seed, 6, version=2):
+        tasks, short = generate_with_shortfalls("all", seed, 6, version=2)
+        for t in tasks:
             if t.template_id in sizes:
                 by.setdefault(t.template_id, []).append(t)
-        for k, ts in by.items():
-            assert len({t.intent for t in ts}) == 6, (k, seed)  # six distinct instances per seed
+        for k, ts in by.items():  # six distinct instances per seed, or the shortfall is reported
+            assert len({canonical_goal(t.params) for t in ts}) == len({t.intent for t in ts}) == len(ts) == 6 - short.get(k, 0), (k, seed)
+            assert short.get(k, 0) <= 1, (k, seed)
             for t in ts:
                 g = t.params["_g"]
                 infeasible[k] += not g["feasible"]
@@ -93,7 +96,7 @@ def test_chore_instances_vary_and_sizes():
     assert set(infeasible) - {k for k in CHORE_TEMPLATES if infeasible[k] == 0} == {k for k in CHORE_TEMPLATES if V2[k]["infeasible"]}
     assert {k for k in CHORE_TEMPLATES if V2[k]["infeasible"]} == {
         "network.chore.cofounders", "shop.chore.process_returns", "forge.chore.assign_to_author", "forum.wca30190.upvote_above_avg"}
-    bounds = {"network.chore.role_outreach": (6, 14), "network.chore.cofounders": (6, 18), "mail.chore.otp_batch": (6, 8),
+    bounds = {"network.chore.role_outreach": (6, 14), "network.chore.cofounders": (6, 18), "mail.chore.otp_batch": (6, 10),  # tier 2 (eval default): 3-5 verified + deleted
               "shop.chore.cancel_low_stock": (8, 24), "shop.chore.process_returns": (7, 10),
               "forge.chore.staff_by_workload": (6, 11), "forge.chore.assign_to_author": (4, 10),
               "forum.wca30190.upvote_above_avg": (4, 15), "forum.wca30120.top_in_both": (1, 6),
@@ -248,7 +251,9 @@ def test_chore_forge_rules():
         assert not grade(task, ep.handles, None).success
 
 
-def test_chore_retrieve_answers():
+def test_chore_retrieve_answers(monkeypatch):
+    from recall_agent.tasks import v2
+    monkeypatch.setitem(v2.SHOP_TIER_OVERRIDE, "shop.wca10160.total_completed", 1)  # all-time totals: tier 1
     task = first("shop.wca10160.total_completed", 1, True)
     total = task.params["_g"]["answer"]
     shop = site_data("shop", 1, 2)
@@ -264,7 +269,9 @@ def test_chore_retrieve_answers():
     want = task.params["_g"]["answer"]
     users = [u["username"] for u in site_data("forum", 1, 2)["users"]]
     with make_episode(task) as ep:
-        assert grade(task, ep.handles, ", ".join(want)).success and grade(task, ep.handles, " and ".join(reversed(want))).success
+        assert grade(task, ep.handles, ", ".join(want)).success and grade(task, ep.handles, " and ".join(want)).success
+        if len(want) > 1:  # the intent asks for alphabetical order
+            assert not grade(task, ep.handles, ", ".join(reversed(want))).success
         extra = next(u for u in users if u not in want)
         assert not grade(task, ep.handles, ", ".join(want + [extra])).success
         assert not grade(task, ep.handles, ", ".join(want[1:]) or "nobody").success

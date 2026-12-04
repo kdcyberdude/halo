@@ -109,6 +109,37 @@ def clean_trajectory(traj: list[dict], repair: bool = True) -> list[dict] | None
     return out
 
 
+def pi_segments(row: dict) -> list[dict] | None:
+    """pi rows (eval --harness pi): what the model saw, per compaction segment (row["model_calls"], see
+    harness.pi_agent.model_call_segments), as Inkling-renderable messages: only tool-call arguments become dicts,
+    nothing else changes (reasoning, nudges and text are kept as sent). Each item is {"prompt", "completion", "calls",
+    "first_call", "images"}. None when the row has no usable record (older rows, a request/reply mismatch, bad JSON)."""
+    mc = row.get("model_calls") or {}
+    if mc.get("error") or not mc.get("segments"):
+        return None
+    out = []
+    for seg in mc["segments"]:
+        msgs = []
+        for m in seg["prompt"] + seg["completion"]:
+            m = dict(m)
+            if m.get("tool_calls"):
+                tcs = []
+                for tc in m["tool_calls"]:
+                    a = tc["function"]["arguments"]
+                    try:
+                        a = json.loads(a or "{}") if isinstance(a, str) else a
+                    except json.JSONDecodeError:
+                        return None
+                    if not isinstance(a, dict):
+                        return None
+                    tcs.append({"id": tc["id"], "type": "function", "function": {"name": tc["function"]["name"], "arguments": a}})
+                m["tool_calls"] = tcs
+            msgs.append(m)
+        n = len(seg["prompt"])
+        out.append({**seg, "prompt": msgs[:n], "completion": msgs[n:]})
+    return out
+
+
 def compact_like_harness(messages: list[dict]) -> list[dict]:
     """The context the harness would send at the end of this trajectory (same compact() and snapshot indices)."""
     names = {tc["id"]: tc["function"]["name"] for m in messages if m["role"] == "assistant" for tc in m.get("tool_calls") or []}

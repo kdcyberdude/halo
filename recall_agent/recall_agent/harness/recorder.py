@@ -10,10 +10,13 @@ import sqlite3
 import time
 from collections import Counter, defaultdict
 from functools import lru_cache
+from itertools import zip_longest
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from playwright.async_api import BrowserContext, Request
+
+from .replay import _pattern_re, notice
 
 CSRF_RE = re.compile(r"csrf|xsrf|authenticity|form_key|^_token$", re.I)
 ID_RE = re.compile(r"^(\d+|(?=.*\d)[0-9a-f]{8,}|[0-9a-f-]{36})$", re.I)
@@ -61,8 +64,9 @@ def _sval(v) -> str:
 
 
 class _Controls(HTMLParser):
-    """One HTML page: its forms (action, method, default value per field), every prefilled control value, and the
-    link paths outside <header>/<nav> (entity links, used to tell slugs from fixed path words)."""
+    """One HTML page: its forms (action, method, default value per field, option values per <select>), every
+    prefilled control value, and the link paths outside <header>/<nav> (entity links, used to tell slugs from fixed
+    path words)."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -83,6 +87,7 @@ class _Controls(HTMLParser):
         v = o["value"] if o["value"] is not None else o["text"].strip()
         if s["first"] is None:
             s["first"] = v
+        s["opts"].append(v)
         if o["selected"] and s["sel"] is None:
             s["sel"] = v
         self._opt = None
@@ -96,7 +101,7 @@ class _Controls(HTMLParser):
             if p.startswith("/"):
                 self.hrefs.add(tuple(unquote(s) for s in p.split("/")))
         elif tag == "form":
-            self._form = {"action": a.get("action"), "method": (a.get("method") or "get").lower(), "fields": {}}
+            self._form = {"action": a.get("action"), "method": (a.get("method") or "get").lower(), "fields": {}, "options": {}}
             self.forms.append(self._form)
         elif tag == "input":
             t = (a.get("type") or "text").lower()
@@ -104,7 +109,7 @@ class _Controls(HTMLParser):
                 return
             self._set(a.get("name"), a.get("value") or ("on" if t in ("checkbox", "radio") else ""))
         elif tag == "select":
-            self._select = {"name": a.get("name"), "first": None, "sel": None}
+            self._select = {"name": a.get("name"), "first": None, "sel": None, "opts": []}
         elif tag == "option" and self._select is not None:
             if self._opt is not None:
                 self._close_opt()
@@ -128,6 +133,8 @@ class _Controls(HTMLParser):
                 self._close_opt()
             s, self._select = self._select, None
             self._set(s["name"], s["sel"] if s["sel"] is not None else (s["first"] or ""))
+            if self._form is not None and s["name"]:
+                self._form["options"].setdefault(s["name"], [o for o in s["opts"] if o != ""])
         elif tag == "textarea" and self._ta is not None:
             t, self._ta = self._ta, None
             self._set(t["name"], t["text"])
@@ -153,6 +160,8 @@ class Recorder:
         self.origins = {urlsplit(u).netloc: name for name, u in (sites or {}).items()}
         self.entries: list[dict] = []
         self.pages: list[str] = []  # recent HTML documents (to locate CSRF token sources)
+        self.page_urls: list[str] = []  # their URLs (same order)
+        self.landings: dict[tuple, tuple] = {}  # (method, url) of a redirected form POST -> (ok/error, message shown after it)
         self._pending: set[asyncio.Task] = set()
         self.context: BrowserContext | None = None
 
@@ -186,8 +195,14 @@ class Recorder:
                     text = await resp.text()
                 except Exception:
                     pass
+            src = req.redirected_from if method == "GET" else None
+            if src is not None and src.method != "GET":  # the page a form POST redirected to: its status message
+                msg, err = notice(text)
+                if msg:
+                    self.landings[(src.method, src.url)] = ("error" if err else "ok", msg)
             if rt == "document" and method == "GET":
                 self.pages = (self.pages + [text])[-60:]
+                self.page_urls = (self.page_urls + [req.url])[-60:]
             keep = rt in ("xhr", "fetch") or (rt == "document" and (method != "GET" or urlsplit(req.url).query))
             if not keep:
                 return
@@ -251,7 +266,8 @@ class Recorder:
           `note` names (as "f/chess", or as a word with sibling links on recorded pages) become params (always required);
         - every query param and every form/JSON body field (minus CSRF) is a param with its type and example;
         - a query/body param is required if it is id-named or its value varied across recorded calls (values that
-          were just the page's prefilled current value, e.g. a phone echoed by an edit form, do not count);
+          were just the page's prefilled current value, e.g. a phone echoed by an edit form, do not count; a
+          filter page echoing its own query, e.g. ?milestone=v2.1 selecting v2.1, is not a prefilled value);
         - `default` (internal, not shown): protocol fields (GraphQL operationName/query) and form defaults of
           entity-less create/settings forms are sent as recorded when omitted; other omitted params are not sent.
         `slot_hints=True` additionally uses `slots` (task slot name -> value used in this run) to name and require
@@ -267,7 +283,8 @@ class Recorder:
             except Exception:
                 pass
         scans = [_scan(h) for h in self.pages if h]
-        prefilled = set().union(*(s.values for s in scans)) if scans else set()
+        prefilled = set().union(*(_scan(h).values - {v for _, v in parse_qsl(urlsplit(u).query)}
+                               for h, u in zip_longest(self.pages, self.page_urls, fillvalue="") if h))
         hrefs = set().union(*(s.hrefs for s in scans)) if scans else set()
         forms = [f for s in scans for f in s.forms]
         parsed = [self._parse(e) for e in self.entries]
@@ -351,6 +368,9 @@ class Recorder:
             success = {"status": e["status"]}
             if e["location"]:
                 success["redirect"] = _templ(urlsplit(e["location"]).path, vals_by, by_pos)
+                kind, msg = self.landings.get((e["method"], e["url"]), ("", ""))
+                if kind == "ok":  # the page after the redirect showed this success message: a replay must show it too
+                    success["notice"] = _notice_template(msg, params)
             if "json" in e["resp_type"]:
                 try:
                     rj = json.loads(e["resp"])
@@ -385,6 +405,15 @@ class Recorder:
         rpc = c["body_type"] == "json" and "jsonrpc" in names
         protocol = (GRAPHQL_KEYS if graphql else set()) | ({"jsonrpc", "method", "id"} if rpc else set())
         entity_free_form = (c["body_type"] == "form" and c["method"] not in ("GET", "HEAD") and "{" not in c["url_pattern"])
+        for f in forms:  # <select> fields of the posting form: record the allowed values (fixed word lists only:
+            a = f["action"] or ""  # option lists of ids differ per entity and per seeded instance)
+            if (c["body_type"] != "form" or f["method"] != c["method"].lower() or not a
+                    or not re.match(_pattern_re(c["url_pattern"]), urlsplit(a).path)):
+                continue
+            for p in c["params"]:
+                opts = f.get("options", {}).get(p["name"])
+                if p["source"] == "form" and opts and "options" not in p and not any(ID_RE.match(o) for o in opts):
+                    p["options"] = opts
         defaults = {}
         if entity_free_form:
             for f in forms:
@@ -408,11 +437,20 @@ class Recorder:
                 p["default"] = p["example"]
 
 
+def _notice_template(msg: str, params: list[dict]) -> str:
+    """A recorded success message with this request's param values as {name} slots ("Coupon {code} created")."""
+    vals = sorted(((_sval(p["example"]), p["name"]) for p in params if _sval(p["example"]).strip()), key=lambda x: -len(x[0]))
+    for v, name in vals:
+        msg = re.sub(r"(?<!\w)" + re.escape(v) + r"(?!\w)", "{%s}" % name, msg)
+    return msg
+
+
 def render_card(c: dict) -> str:
     ps = []
     for p in c["params"]:
         ex = json.dumps(p["example"]) if not isinstance(p["example"], str) else repr(p["example"][:40])
-        ps.append(f"{p['name']}({p['source']},{p['type']}{',req' if p.get('required') else ''}{',slot=' + p['slot'] if p.get('slot') else ''},e.g. {ex})")
+        one_of = ",one of " + "|".join(p["options"][:40]) + ("|…" if len(p["options"]) > 40 else "") if p.get("options") else ""
+        ps.append(f"{p['name']}({p['source']},{p['type']}{',req' if p.get('required') else ''}{',slot=' + p['slot'] if p.get('slot') else ''}{one_of},e.g. {ex})")
     lines = [f"card {c['id']}: {c['method']} {c['url_pattern']}" + (f" ({c['body_type']} body)" if c["body_type"] else ""),
              "params: " + ("; ".join(ps) if ps else "none")]
     if c.get("csrf"):

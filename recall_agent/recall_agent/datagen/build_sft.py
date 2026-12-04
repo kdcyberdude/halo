@@ -8,7 +8,12 @@ returned one), and at most `best + --slack` tool calls within its (template, con
 episode of the template succeeded by replay, browser-only warm episodes are dropped.
 Row: clean_trajectory (dict args, no provider reasoning, text-done repaired) then compact_like_harness (the context
 the harness sends at the last turn; a no-op for episodes under 40k chars, so every turn matches inference). Rows over
---max-tokens Inkling tokens are dropped. Dedupe on (template, params, condition, action sequence); cap per
+--max-tokens Inkling tokens are dropped.
+pi rows (eval --harness pi) give one row per compaction segment, exactly what the model saw (row["model_calls"],
+datagen.pi_segments: the segment's first request + every later message of it, pi's tool schemas as sent; no
+batch_replays or compaction of ours). pi episodes with a nudge or an image are dropped (an exact row cannot drop the
+nudge turn; SFT is text-only). pi prompts are longer (about 2.6k tokens of system prompt and tools): use --max-tokens
+around 17000 for them. Dedupe on (template, params, condition, action sequence); cap per
 (template, condition); shuffle; write train.jsonl and a --review-n row sample.
 """
 from __future__ import annotations
@@ -22,7 +27,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..harness.tools import BROWSER_TOOLS, TOOLS
-from . import DATA_DIR, assert_train, clean_trajectory, compact_like_harness, n_tokens, read_jsonl, write_jsonl
+from . import NUDGE, DATA_DIR, assert_train, clean_trajectory, compact_like_harness, n_tokens, pi_segments, read_jsonl, write_jsonl
 
 _PORT = re.compile(r"127\.0\.0\.1:\d+")
 
@@ -121,12 +126,30 @@ def build(paths, out_dir, max_tokens=7000, max_redundant=1, slack=3, per_templat
             why["duplicate"] += 1
             continue
         seen.add(key)
+        meta = {k: r.get(k) for k in ("task_id", "template_id", "condition", "teacher", "sample")}
+        if (r.get("harness") or {}).get("loop") == "pi":
+            segs = pi_segments(r)
+            if segs is None:
+                why["pi_no_model_calls"] += 1
+            elif any(x["role"] == "user" and x["content"] == NUDGE for x in r["trajectory"]):
+                why["pi_nudged"] += 1
+            elif any(sg["images"] for sg in segs):
+                why["pi_images"] += 1
+            else:
+                for i, sg in enumerate(segs):
+                    msgs = sg["prompt"] + sg["completion"]
+                    ntok = n_tokens(msgs, r["tools"])
+                    if ntok > max_tokens:
+                        why["over_max_tokens"] += 1
+                        continue
+                    by_group[r["template_id"], r["condition"]].append(
+                        ({"messages": msgs, "tools": r["tools"]}, {**meta, "tokens": ntok, "segment": i}))
+            continue
         msgs = compact_like_harness(batch_replays(m))
         ntok = n_tokens(msgs)
         if ntok > max_tokens:
             why["over_max_tokens"] += 1
             continue
-        meta = {k: r.get(k) for k in ("task_id", "template_id", "condition", "teacher", "sample")}
         by_group[r["template_id"], r["condition"]].append(({"messages": msgs, "tools": TOOLS}, {**meta, "tokens": ntok}))
     rng = random.Random(seed)
     pairs = []
