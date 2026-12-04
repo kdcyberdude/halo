@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Edit post{% endblock %}
+{% block content %}<h1>Edit submission</h1><form method="post" action="/posts/{{ p.id }}/edit"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Title <input name="title" value="{{ p.title }}" size="60"></label><label>Body <textarea name="body">{{ p.body }}</textarea></label>
+<button type="submit">Save changes</button></form>{% endblock %}

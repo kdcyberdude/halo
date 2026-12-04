@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% from "macros.html" import search %}{% block title %}{{ heading }}{% endblock %}
+{% block content %}<form method="get" action="/search" id="search-form"><input name="q" id="search" value="{{ q or '' }}" placeholder="Search posts"> <button type="submit">Search</button></form>
+<h1>{{ heading }}</h1>{% if forum %}<p>{{ forum.description }}</p>
+<button id="subscribe-btn" onclick="sub()">{{ 'Unsubscribe' if subscribed else 'Subscribe' }}</button> <a href="/submit?forum={{ forum.name }}" id="submit-link">Submit a new post</a>
+<script>async function sub(){const b=document.getElementById('subscribe-btn');const j=await api('/api/forums/{{ forum.id }}/subscribe',{subscribe:b.textContent==='Subscribe'});
+if(j){b.textContent=j.subscribed?'Unsubscribe':'Subscribe';}}</script>{% endif %}
+{% include "_posts.html" %}{% endblock %}

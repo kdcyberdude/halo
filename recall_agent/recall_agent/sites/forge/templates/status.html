@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}Set status{% endblock %}
+{% block content %}<h1>Set a status</h1>
+<form method="post" action="/profile/status"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>What's your status? <input name="message" value="{{ me.status_message }}" maxlength="100" size="50"></label>
+<button type="submit">Set status</button></form>{% endblock %}

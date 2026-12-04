@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Messaging{% endblock %}
+{% block content %}<h1>Messaging</h1><p class="muted">To start a new conversation, open a connection's profile and click Message.</p>
+<ul>{% for t in threads %}<li><a href="/messages/{{ t.id }}">{{ t.name }}</a> <span class="muted">{{ t.last }}</span></li>{% else %}<li>No conversations yet.</li>{% endfor %}</ul>{% endblock %}

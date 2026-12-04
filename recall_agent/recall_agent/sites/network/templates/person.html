@@ -1,0 +1,9 @@
+{% extends "layout.html" %}{% block title %}{{ p.name }}{% endblock %}
+{% block content %}<h1>{{ p.name }}</h1><p>{{ p.headline }}</p><p>Company: <b id="company">{{ p.company }}</b> · {{ p.city }}</p>
+{% if p.id == me.id %}<p class="muted">This is you.</p>
+{% elif connected %}<p>1st-degree connection · <a href="/messages/{{ p.id }}" id="message-link">Message</a></p>
+{% elif pending %}<p id="pending">Invitation pending</p>
+{% else %}<div id="connect-box"><button id="connect-btn" onclick="document.getElementById('note-box').hidden=false">Connect</button>
+<div id="note-box" hidden><label>Add a note (optional) <textarea id="note"></textarea></label><button id="send-invite" onclick="invite()">Send invitation</button></div></div>
+<script>async function invite(){const j=await api('/api/invitations',{recipient_id:{{ p.id }},message:document.getElementById('note').value});
+if(j){document.getElementById('connect-box').textContent='Invitation pending';}}</script>{% endif %}{% endblock %}

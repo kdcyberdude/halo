@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Customers{% endblock %}
+{% block content %}<h1>Customers</h1>{{ search(q, "Search by name or email") }}
+<table><tr><th>Name</th><th>Email</th><th>City</th><th>Group</th></tr>{% for c in rows %}
+<tr><td><a href="/admin/customers/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.email }}</td><td>{{ c.city }}</td><td>{{ c.grp }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

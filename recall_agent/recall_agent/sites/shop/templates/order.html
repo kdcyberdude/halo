@@ -1,0 +1,11 @@
+{% extends "layout.html" %}{% block title %}Order #{{ o.id }}{% endblock %}
+{% block content %}<h1>Order #{{ o.id }}</h1><p>Placed {{ o.created }} by <a href="/admin/customers/{{ o.customer_id }}">{{ o.customer }}</a>.
+Status: <b id="status">{{ o.status }}</b></p>
+<table><tr><th>SKU</th><th>Product</th><th>Qty</th><th>Price</th></tr>{% for i in items %}<tr><td>{{ i.sku }}</td><td>{{ i.name }}</td><td>{{ i.qty }}</td><td>${{ '%.2f'|format(i.price) }}</td></tr>{% endfor %}</table>
+<p>Grand total: <b id="grand-total">${{ '%.2f'|format(o.total) }}</b></p>
+{% if o.status in ["pending", "processing"] %}<form method="post" action="/admin/orders/{{ o.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Cancel Order</button></form>{% endif %}
+<h2>Comments history</h2><ul id="comments">{% for c in comments %}<li>{{ c.created }}: {{ c.body }}</li>{% endfor %}</ul>
+<label>Comment <textarea id="comment-text"></textarea></label><button id="add-comment" onclick="addComment()">Submit Comment</button>
+<script>async function addComment(){const t=document.getElementById('comment-text');
+const j=await api('/admin/api/orders/{{ o.id }}/comments',{comment:t.value});
+if(j){const li=document.createElement('li');li.textContent=t.value;document.getElementById('comments').append(li);t.value='';}}</script>{% endblock %}

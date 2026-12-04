@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}{{ p.name }}{% endblock %}
+{% block content %}<h1>{{ p.name }}</h1><p class="muted">SKU {{ p.sku }} · {{ p.category }}</p>
+<p>{{ p.description }}</p><p>Price: <b id="price">${{ '%.2f'|format(p.price) }}</b> · {{ p.stock }} in stock</p>
+<form method="post" action="/cart/add" id="add-to-cart"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="product_id" value="{{ p.id }}"><label>Qty <input name="qty" type="number" min="1" value="1"></label>
+<button type="submit">Add to Cart</button></form>
+<h2>Reviews ({{ reviews|length }})</h2><a href="/product/{{ p.id }}/review">Write a review</a>
+{% for r in reviews %}<div class="card"><b>{{ r.rating }}/5</b> by {{ r.author }}<br>{{ r.body }}</div>{% endfor %}{% endblock %}

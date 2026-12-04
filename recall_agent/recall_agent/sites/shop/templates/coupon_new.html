@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}New coupon{% endblock %}
+{% block content %}<h1>New cart price rule</h1>
+<form method="post" action="/admin/coupons"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Coupon code <input name="code"></label><label>Discount (%) <input name="discount" type="number" min="1" max="100"></label>
+<label>Active <select name="active"><option value="1">Yes</option><option value="0">No</option></select></label>
+<button type="submit">Save Rule</button></form>{% endblock %}

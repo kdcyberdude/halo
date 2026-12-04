@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}u/{{ u.username }}{% endblock %}
+{% block content %}<h1>u/{{ u.username }}</h1><p id="bio">{{ u.bio or 'No bio yet.' }}</p>
+<h2>Submissions (<span id="post-count">{{ pager.total }}</span>)</h2>{% include "_posts.html" %}{% endblock %}

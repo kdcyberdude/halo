@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Reply · {{ p.title }}{% endblock %}
+{% block content %}{% include "_post.html" %}<h2>Replying to {{ parent.author }}</h2><div class="card">{{ parent.body }}</div>
+<form method="post" action="/posts/{{ p.id }}/comments"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="parent_id" value="{{ parent.id }}">
+<label>Reply <textarea name="body"></textarea></label><button type="submit">Post reply</button></form>{% endblock %}

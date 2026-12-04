@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}New issue{% endblock %}
+{% block content %}<h1>New issue</h1>{% include "_tabs.html" %}
+<form method="post" action="/projects/{{ p.id }}/issues"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Title <input name="title" size="60"></label><label>Description <textarea name="description"></textarea></label>
+<label>Milestone <select name="milestone_id"><option value="">None</option>{% for m in milestones %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select></label>
+<button type="submit">Create issue</button></form>{% endblock %}

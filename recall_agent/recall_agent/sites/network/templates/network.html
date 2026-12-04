@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}My Network{% endblock %}
+{% block content %}<h1>Invitations ({{ invites|length }})</h1>
+{% for r in invites %}<div class="card invitation"><a href="/people/{{ r.from_id }}">{{ r.name }}</a> <span class="muted">{{ r.headline }}</span>{% if r.note %}<br>“{{ r.note }}”{% endif %}<br>
+<form class="inline" method="post" action="/network/invitations/{{ r.id }}/ignore"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Ignore</button></form>
+<form class="inline" method="post" action="/network/invitations/{{ r.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" aria-label="Accept invitation from {{ r.name }}">Accept</button></form></div>
+{% else %}<p>No pending invitations.</p>{% endfor %}
+<h2>Connections ({{ pager.total }})</h2><ul>{% for p in rows %}<li><a href="/people/{{ p.id }}">{{ p.name }}</a> <span class="muted">{{ p.headline }}</span></li>{% endfor %}</ul>{{ pagination(pager) }}{% endblock %}

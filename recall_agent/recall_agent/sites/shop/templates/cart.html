@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Cart{% endblock %}
+{% block content %}<h1>Shopping cart</h1><table><tr><th>Product</th><th>Qty</th><th>Price</th></tr>
+{% for r in rows %}<tr><td><a href="/product/{{ r.id }}">{{ r.name }}</a></td><td>{{ r.qty }}</td><td>${{ '%.2f'|format(r.price) }}</td></tr>
+{% else %}<tr><td colspan="3">Your cart is empty.</td></tr>{% endfor %}</table><p>Subtotal: <b>${{ '%.2f'|format(total) }}</b></p>{% endblock %}

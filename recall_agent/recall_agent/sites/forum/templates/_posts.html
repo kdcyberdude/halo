@@ -1,0 +1,3 @@
+{% from "macros.html" import pagination %}<p>Sort: <a href="?sort=new">New</a> · <a href="?sort=top">Top</a> <span class="muted">(current: {{ sort }})</span></p>
+<ol class="posts">{% for p in posts %}<li><span class="score">{{ p.score }}</span> <a href="/posts/{{ p.id }}">{{ p.title }}</a>
+<span class="muted">in <a href="/f/{{ p.forum }}">f/{{ p.forum }}</a> by <a href="/u/{{ p.author }}">{{ p.author }}</a> · {{ p.n_comments }} comments</span></li>{% else %}<li>No posts.</li>{% endfor %}</ol>{{ pagination(pager) }}

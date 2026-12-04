@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Events{% endblock %}
+{% block content %}<h1>Upcoming events</h1><ul>{% for e in rows %}<li><a href="/events/{{ e.id }}">{{ e.title }}</a> <span class="muted">{{ e.date }} · {{ e.location }}</span></li>{% endfor %}</ul>{{ pagination(pager) }}{% endblock %}

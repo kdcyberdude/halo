@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}{{ p.name }}{% endblock %}
+{% block content %}<h1>{{ p.name }}</h1>{% include "_tabs.html" %}<p>{{ p.description }}</p>
+<p>Visibility: {{ p.visibility }} · {{ counts.get('open', 0) }} open issues</p>{% endblock %}

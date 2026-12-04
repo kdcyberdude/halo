@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}{{ e.title }}{% endblock %}
+{% block content %}<h1>{{ e.title }}</h1><p>{{ e.date }} · {{ e.location }}</p><p>{{ e.description }}</p>
+<p><span id="going-count">{{ going }}</span> attending · Your response: <b id="my-rsvp">{{ mine or 'none' }}</b></p>
+{% for st, label in [('going', 'Attend'), ('interested', 'Interested'), ('not_going', "Can't go")] %}<button id="rsvp-{{ st }}" onclick="rsvp('{{ st }}')">{{ label }}</button> {% endfor %}
+<script>async function rsvp(st){const j=await api('/api/events/{{ e.id }}/rsvp',{response:st});
+if(j){document.getElementById('going-count').textContent=j.going;document.getElementById('my-rsvp').textContent=j.response;}}</script>{% endblock %}

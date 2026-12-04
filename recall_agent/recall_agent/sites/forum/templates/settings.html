@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Settings{% endblock %}
+{% block content %}<h1>Edit profile</h1><form method="post" action="/settings"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Biography <textarea name="bio">{{ me.bio }}</textarea></label><button type="submit">Save profile</button></form>{% endblock %}

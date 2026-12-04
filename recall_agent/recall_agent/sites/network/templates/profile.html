@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Edit profile{% endblock %}
+{% block content %}<h1>Edit intro</h1><form method="post" action="/settings/profile"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Headline <input name="headline" value="{{ me.headline }}" size="60"></label><label>City <input name="city" value="{{ me.city }}"></label>
+<button type="submit">Save</button></form>{% endblock %}

@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}New contact{% endblock %}
+{% block content %}<h1>New contact</h1><form method="post" action="/contacts"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Full name <input name="name"></label><label>Email <input name="email" type="email"></label><label>Phone <input name="phone"></label>
+<label>Company <input name="company"></label><label>Tag <select name="tag"><option>lead</option><option>customer</option><option>partner</option><option>investor</option></select></label>
+<button type="submit">Save contact</button></form>{% endblock %}

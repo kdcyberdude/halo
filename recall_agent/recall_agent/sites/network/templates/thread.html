@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}{{ p.name }} · Messaging{% endblock %}
+{% block content %}<h1>Conversation with <a href="/people/{{ p.id }}">{{ p.name }}</a></h1>
+{% for m in msgs %}<div class="card"><b>{{ m.sender }}</b> <span class="muted">{{ m.created }}</span><br>{{ m.body }}</div>{% else %}<p>No messages yet.</p>{% endfor %}
+{% if can_message %}<form method="post" action="/messages/{{ p.id }}"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Write a message <textarea name="body"></textarea></label><button type="submit">Send</button></form>{% else %}<p>Connect with {{ p.name }} to send messages.</p>{% endif %}{% endblock %}

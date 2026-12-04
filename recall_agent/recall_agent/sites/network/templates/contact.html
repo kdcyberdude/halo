@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}{{ ct.name }} · Contacts{% endblock %}
+{% block content %}<h1>{{ ct.name }}</h1><table>
+<tr><th>Company</th><td>{{ ct.company }}</td></tr><tr><th>Phone</th><td id="phone">{{ ct.phone }}</td></tr>
+<tr><th>Email</th><td><input id="email" value="{{ ct.email }}" aria-label="Email" size="32"> <button id="save-email" onclick="api('/api/contacts/{{ ct.id }}',{email:document.getElementById('email').value})">Save email</button></td></tr>
+<tr><th>Tag</th><td>{{ ct.tag }}</td></tr></table><p><a href="/contacts">Back to contacts</a></p>{% endblock %}

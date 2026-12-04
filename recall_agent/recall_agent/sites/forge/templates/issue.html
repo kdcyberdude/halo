@@ -1,0 +1,15 @@
+{% extends "layout.html" %}{% block title %}{{ i.title }} (#{{ i.number }}){% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>{{ i.title }} <span class="muted">#{{ i.number }}</span></h1>
+<p>Status: <b id="state">{{ i.state }}</b>{% if i.milestone %} · Milestone: {{ i.milestone }}{% endif %}</p>
+<div class="card">{{ i.body }}</div>
+<div class="card">Assignee: <b id="assignee">{{ i.assignee or 'None' }}</b><br>
+<select id="assignee-select" aria-label="Assignee"><option value="">Unassigned</option>{% for u in team %}<option{{ ' selected' if u.username == i.assignee }}>{{ u.username }}</option>{% endfor %}</select>
+<button id="assign-btn" onclick="assign()">Apply</button></div>
+<form method="post" action="/projects/{{ p.id }}/issues/{{ i.number }}/state"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="state_event" value="{{ 'close' if i.state == 'open' else 'reopen' }}"><button type="submit">{{ 'Close issue' if i.state == 'open' else 'Reopen issue' }}</button></form>
+<h2>Activity</h2>{% for c in comments %}<div class="card"><b>{{ c.username }}</b>: {{ c.body }}</div>{% endfor %}
+<form method="post" action="/projects/{{ p.id }}/issues/{{ i.number }}/comments"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Comment <textarea name="body"></textarea></label><button type="submit">Comment</button></form>
+<script>async function assign(){const v=document.getElementById('assignee-select').value;
+const j=await api('/api/projects/{{ p.id }}/issues/{{ i.number }}/assignee',{assignee_username:v});
+if(j){document.getElementById('assignee').textContent=j.assignee||'None';}}</script>{% endblock %}

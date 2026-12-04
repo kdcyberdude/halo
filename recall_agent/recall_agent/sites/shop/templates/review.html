@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}Review {{ p.name }}{% endblock %}
+{% block content %}<h1>Write a review: {{ p.name }}</h1>
+<form method="post" action="/product/{{ p.id }}/review"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Rating <select name="rating">{% for i in range(5, 0, -1) %}<option value="{{ i }}">{{ i }} star{{ 's' if i > 1 }}</option>{% endfor %}</select></label>
+<label>Review <textarea name="body"></textarea></label><button type="submit">Submit Review</button></form>{% endblock %}

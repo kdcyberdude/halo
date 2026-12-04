@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}New milestone{% endblock %}
+{% block content %}<h1>New milestone</h1>{% include "_tabs.html" %}
+<form method="post" action="/projects/{{ p.id }}/milestones"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Title <input name="title"></label><label>Due date <input name="due_date" type="date"></label>
+<label>Description <textarea name="description"></textarea></label><button type="submit">Create milestone</button></form>{% endblock %}

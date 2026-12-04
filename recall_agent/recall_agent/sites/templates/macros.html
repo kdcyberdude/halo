@@ -1,0 +1,5 @@
+{% macro pagination(p) %}<nav class="pager">Page {{ p.page }} of {{ p.pages }} ({{ p.total }} results)
+{% if p.prev_url %}<a href="{{ p.prev_url }}" rel="prev">Previous</a>{% endif %}
+{% if p.next_url %}<a href="{{ p.next_url }}" rel="next">Next</a>{% endif %}</nav>{% endmacro %}
+{% macro search(q, placeholder="Search") %}<form method="get" id="search-form">
+<input name="q" id="search" value="{{ q or '' }}" placeholder="{{ placeholder }}"> <button type="submit" id="search-btn">Search</button></form>{% endmacro %}

@@ -1,0 +1,6 @@
+<h1>{{ p.title }}</h1><p class="muted">in <a href="/f/{{ p.forum }}">f/{{ p.forum }}</a> by <a href="/u/{{ p.author }}">{{ p.author }}</a> · {{ p.created }}</p>
+<p><button id="upvote" onclick="vote(1)" aria-pressed="{{ 'true' if vote == 1 else 'false' }}">▲ Upvote</button> <b id="score">{{ p.score }}</b>
+<button id="downvote" onclick="vote(-1)" aria-pressed="{{ 'true' if vote == -1 else 'false' }}">▼ Downvote</button></p>
+<div class="card" id="post-body">{{ p.body }}</div>{% if p.author_id == me.id %}<a href="/posts/{{ p.id }}/edit" id="edit-link">Edit</a>{% endif %}
+<script>let myVote={{ vote }};async function vote(d){const j=await api('/api/posts/{{ p.id }}/vote',{direction:myVote===d?0:d});
+if(j){myVote=j.vote;document.getElementById('score').textContent=j.score;}}</script>

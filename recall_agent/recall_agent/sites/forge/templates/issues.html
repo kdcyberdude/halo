@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Issues · {{ p.name }}{% endblock %}
+{% block content %}<h1>Issues</h1>{% include "_tabs.html" %}
+<p><a href="?state=open">Open <span id="open-count">{{ counts.get('open', 0) }}</span></a> · <a href="?state=closed">Closed <span id="closed-count">{{ counts.get('closed', 0) }}</span></a> ·
+<a href="?state=all">All</a> · <a href="/projects/{{ p.id }}/issues/new" id="new-issue">New issue</a></p>
+<form method="get" id="search-form"><input type="hidden" name="state" value="{{ state }}"><input name="q" id="search" value="{{ q }}" placeholder="Search issues"> <button type="submit">Search</button></form>
+<ul>{% for i in rows %}<li><a href="/projects/{{ p.id }}/issues/{{ i.number }}">{{ i.title }}</a> <span class="muted">#{{ i.number }} · {{ i.state }}{% if i.assignee %} · {{ i.assignee }}{% endif %}</span></li>{% else %}<li>No issues.</li>{% endfor %}</ul>
+{{ pagination(pager) }}{% endblock %}

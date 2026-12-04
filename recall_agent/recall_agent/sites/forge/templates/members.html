@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% block title %}Members · {{ p.name }}{% endblock %}
+{% block content %}<h1>Project members</h1>{% include "_tabs.html" %}
+<table><tr><th>User</th><th>Name</th><th>Role</th></tr>{% for u in rows %}<tr><td><a href="/users/{{ u.id }}">{{ u.username }}</a></td><td>{{ u.name }}</td><td>{{ u.role }}</td></tr>{% endfor %}</table>
+<h2>Invite members</h2><form method="post" action="/projects/{{ p.id }}/members"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Username <input name="username"></label>
+<label>Role <select name="access_level">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label>
+<button type="submit">Invite</button></form>{% endblock %}

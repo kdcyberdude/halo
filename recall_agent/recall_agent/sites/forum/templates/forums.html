@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Forums{% endblock %}
+{% block content %}<h1>Forums</h1><table><tr><th>Forum</th><th>Description</th><th>Subscribers</th><th></th></tr>
+{% for f in rows %}<tr><td><a href="/f/{{ f.name }}">f/{{ f.name }}</a></td><td>{{ f.description }}</td><td>{{ f.subscribers }}</td>
+<td><button id="sub-{{ f.id }}" onclick="sub({{ f.id }})">{{ 'Unsubscribe' if f.subscribed else 'Subscribe' }}</button></td></tr>{% endfor %}</table>
+<script>async function sub(id){const b=document.getElementById('sub-'+id);const j=await api('/api/forums/'+id+'/subscribe',{subscribe:b.textContent==='Subscribe'});
+if(j){b.textContent=j.subscribed?'Unsubscribe':'Subscribe';}}</script>{% endblock %}

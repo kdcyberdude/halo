@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Users{% endblock %}
+{% block content %}<h1>Users</h1>{{ search(q, "Search users") }}
+<ul>{% for u in rows %}<li><a href="/users/{{ u.id }}">{{ u.username }}</a> <span class="muted">{{ u.name }}</span></li>{% endfor %}</ul>{{ pagination(pager) }}{% endblock %}

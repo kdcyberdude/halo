@@ -1,0 +1,29 @@
+[project]
+name = "recall-agent"
+version = "0.1.0"
+description = "RecallBench sim sites, tasks and the recall agent harness"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "jinja2",
+  "python-multipart",
+  "playwright",
+  "httpx",
+  "openai",
+  "pydantic",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["recall_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

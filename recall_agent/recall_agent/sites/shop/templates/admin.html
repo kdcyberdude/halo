@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Dashboard{% endblock %}
+{% block content %}<h1>Admin dashboard</h1><p>{{ pending }} orders pending.</p>
+<ul><li><a href="/admin/orders">Sales › Orders</a> ({{ stats.orders }})</li><li><a href="/admin/products">Catalog › Products</a> ({{ stats.products }})</li>
+<li><a href="/admin/customers">Customers › All Customers</a> ({{ stats.customers }})</li><li><a href="/admin/coupons">Marketing › Coupons</a></li></ul>{% endblock %}

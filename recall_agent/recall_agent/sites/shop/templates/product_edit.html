@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% block title %}Edit {{ p.name }}{% endblock %}
+{% block content %}<h1>Edit product: {{ p.name }}</h1><p class="muted">SKU {{ p.sku }}</p>
+<form method="post" action="/admin/products/{{ p.id }}/edit"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Name <input name="name" value="{{ p.name }}"></label>
+<label>Category <select name="category">{% for c in cats %}<option{{ ' selected' if c == p.category }}>{{ c }}</option>{% endfor %}</select></label>
+<label>Price <input name="price" value="{{ '%.2f'|format(p.price) }}"></label><button type="submit">Save Product</button></form>
+<p><a href="/admin/products">Back to products</a></p>{% endblock %}

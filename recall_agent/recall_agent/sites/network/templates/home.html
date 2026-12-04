@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Home{% endblock %}
+{% block content %}<h1>Welcome back, {{ me.name }}</h1><p>{{ me.headline }}</p>
+<ul><li><a href="/network">{{ pending }} pending invitations</a></li><li>{{ n_conn }} connections</li>
+<li><a href="/people">Find people</a></li><li><a href="/contacts">Your CRM contacts</a></li><li><a href="/events">Upcoming events</a></li></ul>{% endblock %}

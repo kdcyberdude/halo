@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Coupons{% endblock %}
+{% block content %}<h1>Cart price rules</h1><a href="/admin/coupons/new" id="add-coupon">Add New Rule</a>
+<table><tr><th>Code</th><th>Discount</th><th>Active</th></tr>{% for c in rows %}<tr><td>{{ c.code }}</td><td>{{ c.discount }}%</td><td>{{ 'Yes' if c.active else 'No' }}</td></tr>{% endfor %}</table>{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Products{% endblock %}
+{% block content %}<h1>Products</h1>{{ search(q, "Search by name or SKU") }}
+<table><tr><th>ID</th><th>SKU</th><th>Name</th><th>Price</th><th>Quantity</th><th>Status</th><th></th></tr>
+{% for p in rows %}<tr id="product-{{ p.id }}"><td>{{ p.id }}</td><td>{{ p.sku }}</td><td>{{ p.name }}</td><td>${{ '%.2f'|format(p.price) }}</td>
+<td><input id="stock-{{ p.id }}" type="number" value="{{ p.stock }}" size="5" aria-label="Quantity for {{ p.sku }}"> <button onclick="api('/admin/api/products/{{ p.id }}/stock',{qty:Number(document.getElementById('stock-{{ p.id }}').value)})">Update Qty</button></td>
+<td><span id="status-{{ p.id }}">{{ 'Enabled' if p.enabled else 'Disabled' }}</span> <button onclick="toggle({{ p.id }})">{{ 'Disable' if p.enabled else 'Enable' }}</button></td>
+<td><a href="/admin/products/{{ p.id }}/edit">Edit</a></td></tr>{% endfor %}</table>{{ pagination(pager) }}
+<script>async function toggle(id){const el=document.getElementById('status-'+id);
+const j=await api('/admin/api/products/'+id+'/status',{enabled:el.textContent!=='Enabled'});
+if(j){el.textContent=j.enabled?'Enabled':'Disabled';}}</script>{% endblock %}

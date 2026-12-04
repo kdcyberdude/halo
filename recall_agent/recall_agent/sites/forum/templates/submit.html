@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Submit a post{% endblock %}
+{% block content %}<h1>Create submission</h1><form method="post" action="/submit"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Forum <select name="forum_id"><option value="">Choose one…</option>{% for f in forums %}<option value="{{ f.id }}"{{ ' selected' if f.name == selected }}>{{ f.name }}</option>{% endfor %}</select></label>
+<label>Title <input name="title" size="60"></label><label>Body <textarea name="body"></textarea></label><button type="submit">Create submission</button></form>{% endblock %}

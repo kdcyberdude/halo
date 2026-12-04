@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Orders{% endblock %}
+{% block content %}<h1>Orders</h1>{{ search(q, "Search by order # or customer") }}
+<p>Status: <a href="?">All</a>{% for st in ["pending", "processing", "complete", "canceled"] %} · <a href="?status={{ st }}">{{ st }}</a>{% endfor %}</p>
+<table><tr><th>Order</th><th>Date</th><th>Customer</th><th>Status</th><th>Total</th></tr>
+{% for o in rows %}<tr><td><a href="/admin/orders/{{ o.id }}">#{{ o.id }}</a></td><td>{{ o.created }}</td><td>{{ o.customer }}</td><td>{{ o.status }}</td><td>${{ '%.2f'|format(o.total) }}</td></tr>{% endfor %}
+</table>{{ pagination(pager) }}{% endblock %}

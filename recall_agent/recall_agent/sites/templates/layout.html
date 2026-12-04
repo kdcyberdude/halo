@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>{% block title %}{% endblock %} · {{ site.title }}</title>
+<meta name="csrf-token" content="{{ csrf }}">
+<style>
+body{font-family:system-ui,sans-serif;margin:0;color:#222}
+header{background:#2b2d42;color:#fff;padding:8px 16px;display:flex;gap:14px;align-items:center}
+header a{color:#fff;text-decoration:none}header strong{margin-right:12px}
+main{padding:16px 24px;max-width:1000px}
+table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}
+.flash{padding:6px 24px}.flash.ok{background:#d8f3dc}.flash.err{background:#ffd6d6}.flash:empty{display:none}
+.muted{color:#777}.pager{margin:10px 0}.pager a{margin:0 6px}
+form.inline{display:inline}label{display:block;margin:6px 0}textarea{width:420px;height:70px}
+.card{border:1px solid #ddd;padding:8px 12px;margin:8px 0;border-radius:4px}
+</style></head>
+<body>
+<header><strong>{{ site.title }}</strong>
+{% for label, href in site.nav %}<a href="{{ href }}" id="nav-{{ label|lower|replace(' ', '-') }}">{{ label }}</a>{% endfor %}
+<span style="margin-left:auto">{% if me %}Signed in as <b id="whoami">{{ me.username }}</b>
+<form class="inline" method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Sign out</button></form>{% endif %}</span>
+</header>
+<div id="flash" class="flash {{ flash.kind if flash else '' }}" role="status">{{ flash.msg if flash else '' }}</div>
+<main>{% block content %}{% endblock %}</main>
+<script>
+async function api(url, body) {
+  const f = document.getElementById('flash'); f.className = 'flash'; f.textContent = '';
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json',
+    'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  f.textContent = r.ok ? (j.message || 'Saved') : ('Error: ' + (j.error || j.detail || r.status));
+  f.className = 'flash ' + (r.ok ? 'ok' : 'err');
+  return r.ok ? j : null;
+}
+</script>
+</body></html>

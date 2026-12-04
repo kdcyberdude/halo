@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% block title %}{{ u.username }}{% endblock %}
+{% block content %}<h1>{{ u.name }}</h1><p>@{{ u.username }} · <span id="followers">{{ followers }}</span> followers</p>
+{% if u.status_message %}<p>Status: <span id="status-message">{{ u.status_message }}</span></p>{% endif %}
+{% if me.id != u.id %}<button id="follow-btn" onclick="follow()">{{ 'Unfollow' if following else 'Follow' }}</button>{% endif %}
+<h2>Projects</h2><ul>{% for p in projects %}<li><a href="/projects/{{ p.id }}">{{ p.name }}</a> ({{ p.role }})</li>{% endfor %}</ul>
+<script>async function follow(){const b=document.getElementById('follow-btn');
+const j=await api('/api/users/{{ u.id }}/follow',{follow:b.textContent==='Follow'});if(j){b.textContent=j.following?'Unfollow':'Follow';}}</script>{% endblock %}
