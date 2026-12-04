@@ -79,8 +79,9 @@ def fold(adapter: str, merged: str, out: str, base: str = "thinkingmachines/Inkl
         return {"ok": False, "matched": len(plan), "problems": problems[:20]}
 
     os.makedirs(out, exist_ok=True)
-    for fn in os.listdir(rel):
-        if not fn.endswith(".safetensors") and os.path.isfile(f"{rel}/{fn}"):
+    indexed = set(ridx.values())
+    for fn in os.listdir(rel):  # configs, tokenizer, and weight files outside the index (mtp.safetensors: the DSpark draft)
+        if os.path.isfile(f"{rel}/{fn}") and (not fn.endswith(".safetensors") or fn not in indexed):
             shutil.copy(f"{rel}/{fn}", f"{out}/{fn}")
     by_shard = {}
     for k, v in plan.items():

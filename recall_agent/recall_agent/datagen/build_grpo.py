@@ -9,7 +9,9 @@ kept, since not calling tools is behaviour to penalise) and harness-compacted co
 random site port; the group's completions are rewritten to the first episode's port so they share one prompt.
 
 Reward (success dominates; the penalty is capped below the success gap):
-  R = success - min(CAP, A_TURN*assistant_turns + B*completion_tokens/1000 + C*tool_errors)
+  R = success + FAST*fast_success - min(CAP, A_TURN*assistant_turns + B*completion_tokens/1000 + C*tool_errors)
+  FAST (default 0, --fast) rewards solving within par turns (budget // 2 + 1, the eval's fast_success), so finishing
+    fast is worth a step change, not just a few cents per turn.
   A_TURN=0.03 per assistant turn (model call). Speed is the number of sequential turns, so the penalty is per turn,
     not per tool call: five replays batched in one turn cost the same as one.
   B=0.02 per 1k generated tokens: Inkling tokens of the completion's assistant messages (text + tool calls) only;
@@ -33,14 +35,15 @@ from pathlib import Path
 from ..harness.tools import TOOLS
 from . import DATA_DIR, assert_train, clean_trajectory, compact_like_harness, n_tokens, read_jsonl, tokenizer, write_jsonl
 
-A_TURN, B, C, CAP = 0.03, 0.02, 0.05, 0.4
+A_TURN, B, C, CAP, FAST = 0.03, 0.02, 0.05, 0.4, 0.0
 MAX_TOKENS = 32768
 _PORT = re.compile(r"127\.0\.0\.1:\d+")
 
 
 def reward(success: bool, n_turns: int, completion_tokens: int, n_tool_errors: int, *, a_turn: float = A_TURN,
-           b: float = B, c: float = C, cap: float = CAP) -> float:
-    return round(float(success) - min(cap, a_turn * n_turns + b * completion_tokens / 1000 + c * n_tool_errors), 4)
+           b: float = B, c: float = C, cap: float = CAP, fast: float = FAST, par: int | None = None) -> float:
+    bonus = fast if (fast and success and par is not None and n_turns <= par) else 0.0
+    return round(float(success) + bonus - min(cap, a_turn * n_turns + b * completion_tokens / 1000 + c * n_tool_errors), 4)
 
 
 def generated_tokens(comp: list[dict]) -> int:
@@ -68,7 +71,8 @@ def _rehost(msgs: list[dict], host: str) -> list[dict]:
 
 
 def build(paths, out_dir: Path, max_tokens: int = MAX_TOKENS, min_group: int = 2, min_spread: float = 0.02, *,
-          a_turn: float = A_TURN, b: float = B, c: float = C, cap: float = CAP) -> dict:
+          a_turn: float = A_TURN, b: float = B, c: float = C, cap: float = CAP, fast: float = FAST) -> dict:
+    from ..tasks import TEMPLATES
     rows = read_jsonl(paths)
     groups, why = defaultdict(list), Counter()
     for r in rows:
@@ -101,7 +105,8 @@ def build(paths, out_dir: Path, max_tokens: int = MAX_TOKENS, min_group: int = 2
             turns = sum(1 for x in comp if x["role"] == "assistant")
             errs = sum(1 for x in comp if x["role"] == "tool" and str(x["content"]).startswith("error:"))
             comps.append(comp)
-            rews.append(reward(r["success"], turns, gtok, errs, a_turn=a_turn, b=b, c=c, cap=cap))
+            par = r.get("par_turns") or TEMPLATES[r["template_id"]].budget_turns // 2 + 1
+            rews.append(reward(r["success"], turns, gtok, errs, a_turn=a_turn, b=b, c=c, cap=cap, fast=fast, par=par))
         if len(comps) < min_group:
             why["group_too_small"] += 1
             continue
@@ -120,7 +125,7 @@ def build(paths, out_dir: Path, max_tokens: int = MAX_TOKENS, min_group: int = 2
              "max_tokens": max_tokens,
              "seq_tokens": {k: _dist(v) for k, v in sorted(seq_tok.items())},  # compacted prompt+completion
              "generated_tokens": {k: _dist(v) for k, v in sorted(gen_tok.items())},
-             "formula": f"R = success - min({cap}, {a_turn}*assistant_turns + {b}*generated_tokens/1k + {c}*tool_errors)"}
+             "formula": f"R = success + {fast}*fast_success - min({cap}, {a_turn}*assistant_turns + {b}*generated_tokens/1k + {c}*tool_errors)"}
     (out_dir / "stats.json").write_text(json.dumps(stats, indent=2))
     return stats
 
@@ -137,9 +142,10 @@ def main(argv=None):
     p.add_argument("--b", type=float, default=B, help="penalty per 1k generated tokens")
     p.add_argument("--c", type=float, default=C, help="penalty per tool error")
     p.add_argument("--cap", type=float, default=CAP, help="cap on the total penalty")
+    p.add_argument("--fast", type=float, default=FAST, help="bonus for success within par turns (budget // 2 + 1)")
     a = p.parse_args(argv)
     print(json.dumps(build(a.raw, Path(a.out), a.max_tokens, a.min_group, a.min_spread,
-                           a_turn=a.a_turn, b=a.b, c=a.c, cap=a.cap), indent=2))
+                           a_turn=a.a_turn, b=a.b, c=a.c, cap=a.cap, fast=a.fast), indent=2))
 
 
 if __name__ == "__main__":

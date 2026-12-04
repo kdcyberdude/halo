@@ -1,0 +1,70 @@
+{
+  "frozen": "2026-12-04",
+  "benchmark": "RecallBench v2 (40 templates)",
+  "tasks_sites_sha256_16": "e6b4c6544c373fd4",
+  "test_templates": [
+    "forge.chore.assign_to_author",
+    "forge.wa354.star_top",
+    "forge.wa999.assign_issues",
+    "forum.wa1510.dislike_user_forum",
+    "forum.wa27.edit_add_line",
+    "forum.wa4.subscribe_from_post",
+    "mail.chore.otp_batch",
+    "mail.real_otp.verify",
+    "network.chore.cofounders",
+    "network.real_networkin1.follow_companies",
+    "shop.chore.process_returns",
+    "shop.wa240.order_address",
+    "shop.wa246.delete_reviews",
+    "shop.wa288.count_reviews_term"
+  ],
+  "train_templates": [
+    "forge.chore.staff_by_workload",
+    "forge.wa293.invite_collaborators",
+    "forge.wa298.members_of_my_repo",
+    "forge.wa328.open_issue",
+    "forge.wa330.follow",
+    "forge.wa351.add_members",
+    "forum.wa19.post_in_forums",
+    "forum.wa22.upvote_newest",
+    "forum.wa24.downvote_top_k",
+    "forum.wa25.like_user_forum",
+    "forum.wa6.bio",
+    "forum.wca30120.top_in_both",
+    "forum.wca30190.upvote_above_avg",
+    "mail.real_gomail1.delete_brand",
+    "mail.real_gomail21.snooze_label",
+    "network.chore.role_outreach",
+    "network.real_networkin10.connect_n",
+    "network.real_networkin6.invite_role_city",
+    "shop.chore.cancel_low_stock",
+    "shop.wa257.cancel_orders",
+    "shop.wa280.notify",
+    "shop.wa284.tracking",
+    "shop.wa287.out_of_stock",
+    "shop.wa368.sku_units_left",
+    "shop.wa742.adjust_price",
+    "shop.wca10160.total_completed"
+  ],
+  "final_eval": {
+    "split": "test",
+    "version": 2,
+    "seeds": [
+      1001,
+      1002,
+      1003
+    ],
+    "n_per_template": 5,
+    "conditions": [
+      "cold",
+      "warm"
+    ],
+    "tasks_per_seed": {
+      "1001": 70,
+      "1002": 70,
+      "1003": 70
+    },
+    "headline": "warm fast_success (solved within par = budget // 2 + 1 turns); also success, turns, tool calls, tokens, time"
+  },
+  "rule": "seeds 1001-1003 are never run before the final eval; calibration used test templates only at seeds 901/902 for benchmark design, never to tune a model or prompt"
+}

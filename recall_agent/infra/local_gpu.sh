@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Serve Inkling-2-Mini (or a folded checkpoint) on one local GPU and run RecallBench against it. Untested on an
 # RTX 5090 (32 GB; the weights take ~20 GB, so the KV cache is small: keep concurrency low).
+# Uses vLLM's nightly image with DSpark speculative decoding: on an RTX PRO 6000 (SM120, the 5090's architecture) the
+# inkling-2-mini image crashes with DSpark and is ~2x slower without it (ops/decisions.md, 2026-12-04 speed probe).
+# SPEC=0 turns speculative decoding off; IMAGE=... picks another image.
 #
 #   runs/local_gpu.sh serve [GPU_INDEX] [MODEL]        # vLLM on port 8000+GPU_INDEX (docker, nvidia runtime)
 #   runs/local_gpu.sh probe [GPU_INDEX]                # one request + tokens/s
@@ -16,11 +19,12 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 case "$cmd" in
   serve)
     model=${3:-thinkingmachines/Inkling-2-Mini}
+    spec=""; [ "${SPEC:-1}" = 1 ] && spec='--speculative-config {"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}' 
     docker run -d --name "mini-gpu$gpu" --gpus "device=$gpu" --ipc=host -p "$port:8000" \
       -e HF_TOKEN -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" -v "$here/runs:/runs" \
-      vllm/vllm-openai:inkling-2-mini "$model" --served-model-name mini --max-model-len 32768 \
+      "${IMAGE:-vllm/vllm-openai:nightly}" "$model" --served-model-name mini --max-model-len 32768 \
       --gpu-memory-utilization 0.95 --enable-auto-tool-choice --tool-call-parser inkling --reasoning-parser inkling \
-      --enable-prefix-caching --max-num-seqs 8
+      --enable-prefix-caching --max-num-seqs 8 $spec
     echo "waiting for http://127.0.0.1:$port/health (docker logs -f mini-gpu$gpu)"
     until curl -sf "http://127.0.0.1:$port/health" >/dev/null; do sleep 5; done; echo ready ;;
   probe)

@@ -53,3 +53,18 @@ def run_halo(cfg_text: str, name: str, method: str = "sft", merge: bool = False,
 def train(cfg: str, method: str = "sft", merge: bool = False, extra: str = "", name: str = "", env: str = ""):
     name = name or os.path.splitext(os.path.basename(cfg))[0]
     print(run_halo.remote(open(cfg).read(), name, method, merge, extra, env))
+
+
+@app.function(image=image, gpu="RTX-PRO-6000", volumes=vols, timeout=2 * 3600,
+              secrets=[modal.Secret.from_dict({"HF_TOKEN": os.environ.get("HF_TOKEN", "")})])
+def merge_ckpt(adapter_dir: str, output_dir: str) -> int:
+    _sh(f"cp -r {PATCH_DIR}/. /workspace/")
+    rc = _sh(f"python3 scripts/after_training/merge_peft_adapters.py --adapter_dir {adapter_dir} --output_dir {output_dir} 2>&1 | tail -5")
+    vols["/outputs"].commit()
+    return rc
+
+
+@app.local_entrypoint()
+def merge(adapter_dir: str, output_dir: str):
+    """modal run runs/modal_halo.py::merge --adapter-dir /outputs/X/checkpoint-N --output-dir /outputs/X/merged"""
+    print(merge_ckpt.remote(adapter_dir, output_dir))

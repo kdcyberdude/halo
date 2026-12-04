@@ -88,7 +88,10 @@ class ToolEnv:
                 return await s.snapshot()
             if name == "recall_lookup":
                 cards = self.store.lookup(args["site"], args.get("intent", ""))
-                return "\n\n".join(render_card(c) for c in cards) if cards else f"no cards recorded for site {args['site']!r}"
+                if cards:
+                    return "\n\n".join(render_card(c) for c in cards)
+                known = sorted({c["site"] for c in self.store.all()})
+                return f"no cards recorded for site {args['site']!r}" + (f"; sites with cards: {', '.join(known)}" if known else "")
             if name == "recall_replay":
                 self.n_replays += 1
                 card = self.store.get(args["card_id"])

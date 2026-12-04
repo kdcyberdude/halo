@@ -107,7 +107,8 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
         # Turn budget: warm gets the task's budget; cold (first visit, no recordings) gets 3x, enough to do the task
         # by browsing once while it is recorded. --max-turns N overrides both.
         mt = (getattr(task, "budget_turns", 30) * (3 if condition == "cold" else 1)) if args.max_turns <= 0 else args.max_turns
-        prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start} and you are logged in.\n"
+        others = "".join(f" Also open in this task: {k} ({v.base_url})." for k, v in hs.items() if k != task.site)
+        prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start} and you are logged in.{others}\n"
                   f"Task: {task.intent}\nYou have at most {mt} turns.")
         r = await asyncio.wait_for(  # one stuck model or browser call must not hang the whole run
             run_episode(client, args.model, ToolEnv(s, store, {k: v.base_url for k, v in hs.items()}), prompt,
