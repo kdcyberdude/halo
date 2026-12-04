@@ -1,0 +1,37 @@
+# SFT v1: Inkling-2-Mini LoRA r32 on RecallBench v0+v1 teacher trajectories (DeepSeek-V4.1-Flash, Mistral Medium; train split only)
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+dataset:
+- /data/sft-v1/train.jsonl
+conversation_field: messages
+tools_field: tools
+assistant_message_template: "<|message_model|>"
+test_size: 0.03
+dataset_num_proc: 8
+packing: true
+max_length: 8192
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 10
+num_train_epochs: 2
+output_dir: /outputs/sft-v1
+save_strategy: steps
+save_steps: 80
+save_only_model: true
+eval_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 0
+seed: 42

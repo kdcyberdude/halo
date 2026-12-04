@@ -206,6 +206,7 @@ def _network_checks():
 
 
 CHECKS = {**_shop_checks(), **_forge_checks(), **_forum_checks(), **_network_checks()}
+CHECKS_V1: dict = {}  # filled by v1.py: (conn, params, seeded rows) -> (success, detail) | expected answer
 
 
 def _db_path(task: Task, site_handles) -> str:
@@ -220,11 +221,16 @@ def grade(task: Task, site_handles, agent_answer: str | None = None) -> GradeRes
     c = sqlite3.connect(_db_path(task, site_handles))
     c.row_factory = sqlite3.Row
     try:
+        if t.id in CHECKS_V1:
+            from ..sites.server import site_data
+            check = lambda c, p: CHECKS_V1[t.id](c, p, site_data(t.site, task.seed, t.version))  # noqa: E731
+        else:
+            check = CHECKS[t.id]
         if t.kind == "retrieve":
-            expected = CHECKS[t.id](c, task.params)
+            expected = check(c, task.params)
             ok = answer_matches(agent_answer, expected, t.answer_type)
             return GradeResult(ok, f"expected={expected!r} answer={agent_answer!r}")
-        ok, detail = CHECKS[t.id](c, task.params)
+        ok, detail = check(c, task.params)
         return GradeResult(bool(ok), detail)
     finally:
         c.close()

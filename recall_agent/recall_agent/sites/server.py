@@ -16,33 +16,36 @@ from .base import write_db
 
 SITES = ("shop", "forge", "forum", "network")
 _TMP = tempfile.mkdtemp(prefix="recall_sites_")
-_seed_cache: dict[tuple[str, int], tuple[dict, str]] = {}
+_seed_cache: dict[tuple[str, int, int], tuple[dict, str]] = {}
 _running: list["SiteHandle"] = []
 _lock = threading.Lock()
 
 
-def site_data(site: str, seed: int) -> dict:
-    """The seeded rows for (site, seed); task generation samples params from these."""
-    return _seeded(site, seed)[0]
+def site_data(site: str, seed: int, version: int = 0) -> dict:
+    """The seeded rows for (site, seed); task generation samples params from these.
+    version=1 is the v0 data plus a larger extension (more rows, labels, heavy users) used by v1 templates."""
+    return _seeded(site, seed, version)[0]
 
 
-def _seeded(site: str, seed: int) -> tuple[dict, str]:
-    key = (site, seed)
+def _seeded(site: str, seed: int, version: int = 0) -> tuple[dict, str]:
+    key = (site, seed, version)
     with _lock:
         if key in _seed_cache:
             return _seed_cache[key]
         mod = importlib.import_module(f"recall_agent.sites.{site}.seed")
         data = mod.build(seed)
-        path = f"{_TMP}/{site}_{seed}_template.sqlite"
+        if version >= 1:
+            data = mod.extend(seed, data)
+        path = f"{_TMP}/{site}_{seed}{f'_v{version}' if version else ''}_template.sqlite"
         write_db(path, mod.SCHEMA, data)
         _seed_cache[key] = (data, path)
         return _seed_cache[key]
 
 
-def fresh_db(site: str, seed: int) -> str:
+def fresh_db(site: str, seed: int, version: int = 0) -> str:
     """A new copy of the seeded DB for one episode."""
     path = tempfile.mktemp(prefix=f"{site}_{seed}_", suffix=".sqlite", dir=_TMP)
-    shutil.copyfile(_seeded(site, seed)[1], path)
+    shutil.copyfile(_seeded(site, seed, version)[1], path)
     return path
 
 
@@ -70,9 +73,9 @@ class SiteHandle:
         return f"SiteHandle({self.site!r}, {self.base_url!r})"
 
 
-def start_site(site: str, seed: int, port: int = 0, db_path: str | None = None) -> SiteHandle:
-    """Start one site on 127.0.0.1:port (0 = any free port) with a fresh seeded DB."""
-    db_path = db_path or fresh_db(site, seed)
+def start_site(site: str, seed: int, port: int = 0, db_path: str | None = None, version: int = 0) -> SiteHandle:
+    """Start one site on 127.0.0.1:port (0 = any free port) with a fresh seeded DB (v0 data, or v1's larger data)."""
+    db_path = db_path or fresh_db(site, seed, version)
     app = importlib.import_module(f"recall_agent.sites.{site}.app").create_app(db_path)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -88,11 +91,11 @@ def start_site(site: str, seed: int, port: int = 0, db_path: str | None = None) 
     return SiteHandle(site, f"http://127.0.0.1:{sock.getsockname()[1]}", db_path, server, thread)
 
 
-def start_sites(seed: int, port_base: int = 8100) -> dict[str, str]:
+def start_sites(seed: int, port_base: int = 8100, version: int = 0) -> dict[str, str]:
     """Start all four sites on port_base+0..3. Returns {"shop": "http://127.0.0.1:PORT", ...}."""
     stop()
     for i, site in enumerate(SITES):
-        _running.append(start_site(site, seed, port_base + i if port_base else 0))
+        _running.append(start_site(site, seed, port_base + i if port_base else 0, version=version))
     return {h.site: h.base_url for h in _running}
 
 

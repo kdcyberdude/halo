@@ -136,13 +136,19 @@ def create_app(db_path: str):
         return s.ok("Comment added", id=cur.lastrowid)
 
     @app.get("/admin/products")
-    def products(request: Request, q: str = ""):
+    def products(request: Request, q: str = "", category: str = ""):
         s.user(request)
-        args = [f"%{q}%"] * 2 if q else []
+        where, args = ["1=1"], []
+        if q:
+            where.append("(name LIKE ? OR sku LIKE ?)")
+            args += [f"%{q}%"] * 2
+        if category:
+            where.append("category=?")
+            args.append(category)
         with s.db() as c:
-            rows, pager = s.paginate(request, c, "SELECT * FROM products" + (" WHERE name LIKE ? OR sku LIKE ?" if q else "")
-                                     + " ORDER BY id", args, 15)
-        return s.render(request, "products.html", rows=rows, pager=pager, q=q)
+            rows, pager = s.paginate(request, c, f"SELECT * FROM products WHERE {' AND '.join(where)} ORDER BY id", args, 15)
+            cats = [x[0] for x in c.execute("SELECT DISTINCT category FROM products ORDER BY 1")]
+        return s.render(request, "products.html", rows=rows, pager=pager, q=q, cats=cats, category=category)
 
     @app.post("/admin/api/products/{pid}/stock")
     async def product_stock(request: Request, pid: int):

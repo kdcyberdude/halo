@@ -4,4 +4,4 @@
 <form class="inline" method="post" action="/network/invitations/{{ r.id }}/ignore"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Ignore</button></form>
 <form class="inline" method="post" action="/network/invitations/{{ r.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" aria-label="Accept invitation from {{ r.name }}">Accept</button></form></div>
 {% else %}<p>No pending invitations.</p>{% endfor %}
-<h2>Connections ({{ pager.total }})</h2><ul>{% for p in rows %}<li><a href="/people/{{ p.id }}">{{ p.name }}</a> <span class="muted">{{ p.headline }}</span></li>{% endfor %}</ul>{{ pagination(pager) }}{% endblock %}
+<h2>Connections ({{ pager.total }})</h2><ul id="connections">{% for p in rows %}<li><a href="/people/{{ p.id }}">{{ p.name }}</a> <span class="muted">{{ p.headline }}</span></li>{% endfor %}</ul>{{ pagination(pager) }}{% endblock %}

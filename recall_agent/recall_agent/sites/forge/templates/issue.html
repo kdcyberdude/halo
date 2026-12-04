@@ -1,6 +1,7 @@
 {% extends "layout.html" %}{% block title %}{{ i.title }} (#{{ i.number }}){% endblock %}
 {% block content %}{% include "_tabs.html" %}<h1>{{ i.title }} <span class="muted">#{{ i.number }}</span></h1>
-<p>Status: <b id="state">{{ i.state }}</b>{% if i.milestone %} · Milestone: {{ i.milestone }}{% endif %}</p>
+<p>Status: <b id="state">{{ i.state }}</b>{% if i.milestone %} · Milestone: {{ i.milestone }}{% endif %}{% if i.author %} · Opened by <a href="/users/{{ i.author_id }}" id="author">{{ i.author }}</a>{% endif %}</p>
+{% if i.labels %}<p>Labels: {% for l in i.labels %}<a class="label" href="/projects/{{ p.id }}/issues?state=all&amp;label={{ l|urlencode }}">{{ l }}</a> {% endfor %}</p>{% endif %}
 <div class="card">{{ i.body }}</div>
 <div class="card">Assignee: <b id="assignee">{{ i.assignee or 'None' }}</b><br>
 <select id="assignee-select" aria-label="Assignee"><option value="">Unassigned</option>{% for u in team %}<option{{ ' selected' if u.username == i.assignee }}>{{ u.username }}</option>{% endfor %}</select>

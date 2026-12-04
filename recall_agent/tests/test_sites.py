@@ -66,11 +66,12 @@ def test_csrf_enforced(sites):
 
 
 def test_template_registry_and_split():
-    assert len(TEMPLATES) == 40
-    by_site = Counter(t.site for t in TEMPLATES.values())
+    v0 = [t for t in TEMPLATES.values() if t.version == 0]
+    assert len(v0) == 40
+    by_site = Counter(t.site for t in v0)
     assert set(by_site.values()) == {10}
     for site in by_site:
-        ts = [t for t in TEMPLATES.values() if t.site == site]
+        ts = [t for t in v0 if t.site == site]
         assert Counter(t.kind for t in ts) == {"mutate": 7, "retrieve": 3}
         assert Counter(t.split for t in ts) == {"train": 7, "test": 3}
         assert {t.kind for t in ts if t.split == "test"} == {"mutate", "retrieve"}
@@ -78,13 +79,13 @@ def test_template_registry_and_split():
 
 
 def test_generate_deterministic_and_fresh():
-    a, b, c = generate("all", 5, 2), generate("all", 5, 2), generate("all", 6, 2)
+    a, b, c = generate("all", 5, 2, version=0), generate("all", 5, 2, version=0), generate("all", 6, 2, version=0)
     assert a == b and len(a) == 80
     assert [t.params for t in a] != [t.params for t in c]
     assert sum(x.intent != y.intent for x, y in zip(a, c)) > 60
     assert server.site_data("shop", 5)["products"][0]["name"] != server.site_data("shop", 6)["products"][0]["name"] or \
         server.site_data("shop", 5)["orders"][0]["id"] != server.site_data("shop", 6)["orders"][0]["id"]
-    assert {t.split for t in generate("test", 5)} == {"test"} and len(generate("train", 5)) == 28
+    assert {t.split for t in generate("test", 5)} == {"test"} and len(generate("train", 5, version=0)) == 28
     for t in a:
         assert t.sibling_params and t.sibling_params != t.params
         assert t.task_id.startswith(t.template_id + ":5:")
@@ -94,7 +95,7 @@ def test_sibling_oracle_async_api():
     """The oracle also drives an async Playwright page; the sibling instance grades on its own params."""
     from playwright.async_api import async_playwright
 
-    task = generate("train", 4)[0]
+    task = generate("train", 4, version=0)[0]
     sib = sibling(task)
     assert sib.params == task.sibling_params and sib.intent != task.intent
 

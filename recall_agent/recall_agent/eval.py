@@ -74,11 +74,15 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
         rec = Recorder({k: v.base_url for k, v in hs.items()}).attach(s.context)
         start = h.base_url + task.start_path
         await s.page.goto(start)
+        # Turn budget: warm gets the task's budget; cold (first visit, no recordings) gets 3x, enough to do the task
+        # by browsing once while it is recorded. --max-turns N overrides both.
+        mt = (getattr(task, "budget_turns", 30) * (3 if condition == "cold" else 1)) if args.max_turns <= 0 else args.max_turns
         prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start} and you are logged in.\n"
-                  f"Task: {task.intent}")
+                  f"Task: {task.intent}\nYou have at most {mt} turns.")
         r = await asyncio.wait_for(  # one stuck model or browser call must not hang the whole run
             run_episode(client, args.model, ToolEnv(s, store, {k: v.base_url for k, v in hs.items()}), prompt,
-                        temperature=args.temperature, seed=args.seed, max_turns=args.max_turns),
+                        temperature=args.temperature, seed=getattr(args, 'sample_seed', args.seed), max_turns=mt,
+                        max_tokens=getattr(args, 'max_tokens', None), extra_body=getattr(args, 'extra_body', None)),
             timeout=args.episode_timeout)
         r.pop("finished")
         row.update(r)
@@ -140,7 +144,7 @@ def print_summary(s: dict):
 async def run(args) -> dict:
     from .tasks import generate
 
-    tasks = generate(args.split, args.seed)
+    tasks = generate(args.split, args.seed, args.n_per_template, version=None if args.version < 0 else args.version)
     if args.limit:
         tasks = tasks[: args.limit]
     conds = ["cold", "warm"] if args.condition == "both" else [args.condition]
@@ -194,11 +198,13 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--split", default="test", choices=["train", "test"])
     p.add_argument("--condition", default="both", choices=["cold", "warm", "both"])
+    p.add_argument("--n-per-template", type=int, default=5, help="task instances per template (fresh items per seed)")
     p.add_argument("--limit", type=int, default=0, help="only the first N tasks")
     p.add_argument("--concurrency", type=int, default=8)
     p.add_argument("--out", help="output directory (default runs/eval_<model>_<split>_s<seed>)")
     p.add_argument("--temperature", type=float, default=0.0)
-    p.add_argument("--max-turns", type=int, default=30)
+    p.add_argument("--max-turns", type=int, default=0, help="0 = each task's own turn budget (task.budget_turns)")
+    p.add_argument("--version", type=int, default=1, help="RecallBench task version: 0, 1, or -1 for all")
     p.add_argument("--episode-timeout", type=float, default=600, help="seconds per episode before it is scored as failed")
     p.add_argument("--api-key-env", default="OPENAI_API_KEY", help="env var holding the API key (vLLM: any value)")
     asyncio.run(run(p.parse_args(argv)))

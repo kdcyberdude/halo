@@ -1,3 +1,3 @@
 {% extends "layout.html" %}{% block title %}Milestones · {{ p.name }}{% endblock %}
 {% block content %}<h1>Milestones</h1>{% include "_tabs.html" %}<a href="/projects/{{ p.id }}/milestones/new" id="new-milestone">New milestone</a>
-<table><tr><th>Title</th><th>Due date</th><th>Issues</th></tr>{% for m in rows %}<tr><td>{{ m.title }}</td><td>{{ m.due_date }}</td><td>{{ m.n_issues }}</td></tr>{% endfor %}</table>{% endblock %}
+<table><tr><th>Title</th><th>Due date</th><th>Issues</th></tr>{% for m in rows %}<tr><td>{{ m.title }}</td><td>{{ m.due_date }}</td><td><a href="/projects/{{ p.id }}/issues?state=all&amp;milestone={{ m.title|urlencode }}">{{ m.n_issues }}</a></td></tr>{% endfor %}</table>{% endblock %}

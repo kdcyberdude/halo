@@ -17,6 +17,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+datagen = [
+    "tokenizers>=0.23.3",
+    "transformers>=5.25.1",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from collections import Counter
 
 from .templates import Task
 
@@ -35,7 +36,19 @@ def search(q) -> list:
 # Steps: ("goto", path) | ("click", sel) navigates | ("tap", sel) no navigation | ("fill", sel, text)
 # | ("select", sel, value) | ("api", sel) click that fires a fetch, waits for the success flash
 # | ("ok",) expect the success flash after a form POST | ("seek", sel) click "Next" until sel exists | ("read", sel)
+# | ("select_label", sel, label) | ("agg", sel, "sum"|"count"|"mode", contains="") read sel on this and every next page
 SUBMIT_OK = ("ok",)
+_VALUES_JS = "els => els.map(e => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) ? e.value : e.innerText)"
+
+
+def _agg(vals: list[str], how: str, contains: str = "") -> str:
+    vals = [v.strip() for v in vals if contains in v]
+    if how == "count":
+        return str(len(vals))
+    if how == "mode":
+        return Counter(vals).most_common(1)[0][0]
+    total = sum(float(v.replace("$", "").replace(",", "")) for v in vals)
+    return str(int(total)) if total == int(total) else f"{total:.2f}"
 
 
 # ---------------------------------------------------------------------------------------- shop
@@ -233,6 +246,17 @@ def _run_sync(page, base, steps):
                     page.click("a[rel=next]")
         elif op == "read":
             answer = page.inner_text(a[0], timeout=TIMEOUT_MS).strip()
+        elif op == "select_label":
+            page.select_option(a[0], label=a[1], timeout=TIMEOUT_MS)
+        elif op == "agg":
+            vals = []
+            while True:
+                vals += page.eval_on_selector_all(a[0], _VALUES_JS)
+                if page.query_selector("a[rel=next]") is None:
+                    break
+                with page.expect_navigation(timeout=TIMEOUT_MS):
+                    page.click("a[rel=next]")
+            answer = _agg(vals, *a[1:])
         else:
             raise ValueError(op)
     return answer
@@ -267,6 +291,17 @@ async def _run_async(page, base, steps):
                     await page.click("a[rel=next]")
         elif op == "read":
             answer = (await page.inner_text(a[0], timeout=TIMEOUT_MS)).strip()
+        elif op == "select_label":
+            await page.select_option(a[0], label=a[1], timeout=TIMEOUT_MS)
+        elif op == "agg":
+            vals = []
+            while True:
+                vals += await page.eval_on_selector_all(a[0], _VALUES_JS)
+                if await page.query_selector("a[rel=next]") is None:
+                    break
+                async with page.expect_navigation(timeout=TIMEOUT_MS):
+                    await page.click("a[rel=next]")
+            answer = _agg(vals, *a[1:])
         else:
             raise ValueError(op)
     return answer

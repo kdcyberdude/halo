@@ -62,3 +62,36 @@ def build(seed: int) -> dict:
                for p in products for _ in range(r.randint(0, 2))]
     return {"users": users, "products": products, "customers": customers, "orders": orders, "order_items": items,
             "order_comments": comments, "coupons": coupons, "reviews": reviews}
+
+
+def extend(seed: int, d: dict) -> dict:
+    """v1 data: v0 rows unchanged plus 112 products (160 total), 50 customers (8 of them frequent buyers), 140 orders."""
+    r = Random(f"shop:{seed}:v1")
+    d = {k: list(v) for k, v in d.items()}
+    def product():
+        c = r.choice(list(NOUN))
+        return f"{r.choice(ADJ)} {r.choice(MATERIAL)} {r.choice(NOUN[c])}", c
+    names = unique(r, product, 112, {(p["name"], p["category"]) for p in d["products"]})
+    skus = unique(r, lambda: f"{r.choice('ABCDEFGHJKMNPRSTW')}{r.choice('ABCDEFGHJKMNPRSTW')}-{r.randint(1000, 9999)}", 112,
+                  {p["sku"] for p in d["products"]})
+    n0 = len(d["products"])
+    d["products"] += [{"id": n0 + i + 1, "sku": skus[i], "name": n, "category": c, "price": round(r.uniform(6, 240), 2),
+                       "stock": r.randint(0, 45) if r.random() < 0.3 else r.randint(46, 250), "enabled": int(r.random() > 0.08),
+                       "description": f"A {n.lower()} from our {c.lower()} line."} for i, (n, c) in enumerate(names)]
+    cnames = unique(r, lambda: f"{r.choice(FIRST)} {r.choice(LAST)}", 50, {c["name"] for c in d["customers"]})
+    c0 = len(d["customers"])
+    d["customers"] += [{"id": c0 + i + 1, "name": n, "email": f"{n.split()[0].lower()}.{n.split()[1].lower()}@example.com",
+                        "city": r.choice(CITIES), "grp": r.choice(["General", "Wholesale", "Retailer"])} for i, n in enumerate(cnames)]
+    heavy = r.sample(range(c0 + 1, c0 + 51), 8)
+    oid = max(o["id"] for o in d["orders"])
+    for _ in range(140):
+        oid += 1
+        total = 0.0
+        for p in r.sample(d["products"], r.randint(1, 3)):
+            q = r.randint(1, 4)
+            d["order_items"].append({"order_id": oid, "product_id": p["id"], "qty": q, "price": p["price"]})
+            total += q * p["price"]
+        d["orders"].append({"id": oid, "customer_id": r.choice(heavy) if r.random() < 0.55 else r.choice(d["customers"])["id"],
+                            "status": r.choice(STATUSES), "total": round(total, 2),
+                            "created": str(date(2026, 1, 1) + timedelta(days=r.randint(0, 320)))})
+    return d

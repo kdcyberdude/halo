@@ -1,4 +1,5 @@
-"""TaskTemplate registry: 10 templates per site, split train/test by template (fixed here, stratified by site)."""
+"""TaskTemplate registry: v0 has 10 templates per site, split train/test by template (fixed here, stratified by site).
+The v1 templates (version=1: bulk, chained, adaptation and aggregation tasks on larger data) live in v1.py."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ class Task:
     start_path: str         # relative to the site base URL
     kind: str               # "mutate" | "retrieve"
     sibling_params: dict = field(default_factory=dict)  # another instance of the same template (warm-mode recording)
+    version: int = 0        # benchmark version of the template (0: single-action tasks, 1: harder RecallBench v1)
+    budget_turns: int = 30  # recommended max agent turns (model calls) for this task
 
     @property
     def seed(self) -> int:
@@ -35,6 +38,10 @@ class TaskTemplate:
     start_path: str
     sample: Callable[[dict, Random], dict]  # (seeded site data, rng) -> params
     answer_type: str = ""   # retrieve only: "number" | "text" | "phone"
+    version: int = 0
+    budget_turns: int = 30
+    sibling_intent: str = ""  # intent for the sibling instance when it is a different (related) action; "" = intent
+    sample_sibling: Callable[[dict, Random], dict] | None = None  # sampler for such a sibling; None = sample
 
 
 TEMPLATES: dict[str, TaskTemplate] = {}

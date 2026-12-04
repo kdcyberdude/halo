@@ -86,7 +86,8 @@ def create_app(db_path: str):
         return s.render(request, "project.html", p=p, counts=counts)
 
     @app.get("/projects/{pid}/issues")
-    def issues(request: Request, pid: int, state: str = "open", q: str = ""):
+    def issues(request: Request, pid: int, state: str = "open", q: str = "", label: str = "", assignee: str = "",
+               milestone: str = ""):
         s.user(request)
         where, args = ["i.project_id=?"], [pid]
         if state in ("open", "closed"):
@@ -95,12 +96,31 @@ def create_app(db_path: str):
         if q:
             where.append("i.title LIKE ?")
             args.append(f"%{q}%")
+        if label:
+            where.append("EXISTS(SELECT 1 FROM issue_labels il JOIN labels l ON l.id=il.label_id WHERE il.issue_id=i.id AND l.name=?)")
+            args.append(label)
+        if assignee:
+            where.append("a.username=?" if assignee != "none" else "i.assignee_id IS NULL")
+            args += [assignee] if assignee != "none" else []
+        if milestone:
+            where.append("m.title=?")
+            args.append(milestone)
+        filters = {k: v for k, v in (("label", label), ("assignee", assignee), ("milestone", milestone)) if v}
         with s.db() as c:
             p = project(c, pid)
             counts = dict(c.execute("SELECT state, COUNT(*) FROM issues WHERE project_id=? GROUP BY state", (pid,)).fetchall())
-            rows, pager = s.paginate(request, c, "SELECT i.*, a.username AS assignee FROM issues i LEFT JOIN users a ON "
-                                     f"a.id=i.assignee_id WHERE {' AND '.join(where)} ORDER BY i.number DESC", args, 10)
-        return s.render(request, "issues.html", p=p, rows=rows, pager=pager, state=state, q=q, counts=counts)
+            rows, pager = s.paginate(request, c, "SELECT i.*, a.username AS assignee, m.title AS milestone, (SELECT group_concat("
+                                     "l.name, ',') FROM issue_labels il JOIN labels l ON l.id=il.label_id WHERE il.issue_id=i.id) "
+                                     "AS labels FROM issues i LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN milestones m ON "
+                                     f"m.id=i.milestone_id WHERE {' AND '.join(where)} ORDER BY i.number DESC", args, 10)
+            opts = {"label": [x[0] for x in c.execute("SELECT name FROM labels WHERE project_id=? ORDER BY name", (pid,))],
+                    "assignee": [x[0] for x in c.execute("SELECT u.username FROM members m JOIN users u ON u.id=m.user_id "
+                                                         "WHERE m.project_id=? ORDER BY u.username", (pid,))],
+                    "milestone": [x[0] for x in c.execute("SELECT title FROM milestones WHERE project_id=? ORDER BY due_date", (pid,))]}
+        for r in rows:
+            r["labels"] = r["labels"].split(",") if r["labels"] else []
+        return s.render(request, "issues.html", p=p, rows=rows, pager=pager, state=state, q=q, counts=counts, filters=filters,
+                        opts=opts)
 
     @app.get("/projects/{pid}/issues/new")
     def issue_new(request: Request, pid: int):
@@ -130,6 +150,9 @@ def create_app(db_path: str):
         with s.db() as c:
             p = project(c, pid)
             i = issue(c, pid, num)
+            i["labels"] = [x[0] for x in c.execute("SELECT l.name FROM issue_labels il JOIN labels l ON l.id=il.label_id "
+                                                   "WHERE il.issue_id=? ORDER BY l.name", (i["id"],))]
+            i["author"] = c.execute("SELECT username FROM users WHERE id=?", (i["author_id"],)).fetchone()[0]
             comments = c.execute("SELECT ic.*, u.username FROM issue_comments ic JOIN users u ON u.id=ic.author_id "
                                  "WHERE issue_id=? ORDER BY ic.id", (i["id"],)).fetchall()
             team = c.execute("SELECT u.id, u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.project_id=? "

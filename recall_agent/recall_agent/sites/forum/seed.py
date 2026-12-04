@@ -48,3 +48,51 @@ def build(seed: int) -> dict:
         votes.append({"user_id": 1, "post_id": p["id"], "value": r.choice([1, 1, -1])})
     subs = [{"user_id": 1, "forum_id": f["id"]} for f in r.sample(forums, 3)]
     return {"users": users, "forums": forums, "posts": posts, "comments": comments, "votes": votes, "subscriptions": subs}
+
+
+def extend(seed: int, d: dict) -> dict:
+    """v1 data: v0 rows unchanged plus 40 users (8 prolific posters, each with a home forum) and 4 busy forums of
+    45-60 posts; prolific users also post in the old forums; about a quarter of the new posts have no comments."""
+    r = Random(f"forum:{seed}:v1")
+    d = {k: list(v) for k, v in d.items()}
+    unames = unique(r, lambda: f"{r.choice(WORDS)}_{r.choice(LAST).lower()}{r.randint(1, 99)}", 40, {u["username"] for u in d["users"]})
+    u0 = len(d["users"])
+    d["users"] += [{"id": u0 + i + 1, "username": u, "password": PASSWORD, "bio": r.choice(["", "Posting daily.", "Mod alumni."])}
+                   for i, u in enumerate(unames)]
+    heavy = r.sample(range(u0 + 1, u0 + 41), 8)
+    old = [f["id"] for f in d["forums"]]
+    new = [{"id": len(old) + i + 1, "name": t, "description": f"Everything about {t}."}
+           for i, t in enumerate(r.sample([t for t in TOPICS if t not in {f["name"] for f in d["forums"]}], 4))]
+    d["forums"] += new
+    home = {f["id"]: heavy[2 * i: 2 * i + 2] for i, f in enumerate(new)}
+    t0 = datetime(2026, 11, 1)
+
+    def post(fid, author, title, score):
+        pid = len(d["posts"]) + 1
+        d["posts"].append({"id": pid, "forum_id": fid, "author_id": author, "title": title,
+                           "body": f"{title}. Curious what everyone here thinks.", "score": score,
+                           "created": str(t0 + timedelta(minutes=r.randint(0, 40000)))})
+        for _ in range(0 if r.random() < 0.25 else r.randint(1, 4)):
+            d["comments"].append({"id": len(d["comments"]) + 1, "post_id": pid, "parent_id": None,
+                                  "author_id": r.randint(2, len(d["users"])), "body": r.choice(COMMENTS), "created": d["posts"][-1]["created"]})
+        if r.random() < 0.2:
+            d["votes"].append({"user_id": 1, "post_id": pid, "value": r.choice([1, 1, -1])})
+
+    taken = {p["title"] for p in d["posts"]}
+    for f in new:
+        n = r.randint(45, 60)
+        titles = unique(r, lambda: f"{r.choice(OPENERS)} {f['name']} {r.choice(THINGS)}", n, taken)
+        taken |= set(titles)
+        scores = r.sample(range(-10, 400), n)
+        for title, score in zip(titles, scores):
+            x = r.random()
+            author = r.choice(home[f["id"]]) if x < 0.3 or score == max(scores) else (
+                1 if x < 0.38 else r.choice(heavy) if x < 0.45 else r.randint(2, u0 + 40))
+            post(f["id"], author, title, score)
+    for u in heavy:
+        for fid in r.sample(old, r.randint(2, 4)):
+            fname = next(f["name"] for f in d["forums"] if f["id"] == fid)
+            title = unique(r, lambda: f"{r.choice(OPENERS)} {fname} {r.choice(THINGS)}", 1, taken)[0]
+            taken.add(title)
+            post(fid, u, title, r.randint(0, 120))
+    return d

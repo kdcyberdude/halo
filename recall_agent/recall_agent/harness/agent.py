@@ -19,7 +19,9 @@ How to work:
    task's values for its params, and check `check_passed`. Several actions may need several replays.
 2. If no card matches, or a replay fails, do the task in the browser (snapshot, click, type, select).
 3. Never invent card ids, endpoints or facts. Use exact values from the task.
-4. When finished, call done. For a question, put only the final answer in done's `answer`."""
+4. Turns are limited. Batch independent actions: one turn may hold several tool calls (for example one
+   recall_replay per target item, or several browser_open calls to read list pages).
+5. When finished, call done. For a question, put only the final answer in done's `answer`."""
 
 KEEP_SNAPSHOTS = 2
 
