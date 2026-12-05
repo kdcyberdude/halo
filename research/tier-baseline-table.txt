@@ -1,0 +1,46 @@
+template                                   sp    T1c       T1w       T2c       T2w       T3c       T3w      
+forge.chore.assign_to_author               test   1.00/6    1.00/6    1.00/6   0.83/6L   0.67/6L    1.00/6    pick=None
+forge.chore.staff_by_workload              train 0.50/6L    0.83/6   0.50/6L    1.00/6   0.50/6L   0.67/6L    pick=1
+forge.wa293.invite_collaborators           train 0.33/6L    1.00/6   0.83/6L   0.83/6L   0.33/6L   0.83/6L    pick=1
+forge.wa298.members_of_my_repo             train  1.00/6    1.00/6    0.17/6    0.00/6   0.17/6L   0.00/6L    pick=2
+forge.wa328.open_issue                     train 0.33/6L   0.83/6L   0.83/6L    1.00/6   0.83/6L    1.00/6    pick=1
+forge.wa330.follow                         train 0.83/6L   0.67/6L   0.17/6L   0.67/6L   0.33/6L   0.50/6L    pick=2
+forge.wa351.add_members                    train 0.83/6L    1.00/6   0.50/6L    1.00/6   0.67/6L    1.00/6    pick=2
+forge.wa354.star_top                       test   1.00/6    1.00/6   0.75/4L    1.00/4    1.00/6    1.00/6    pick=None
+forge.wa999.assign_issues                  test  0.67/6L    1.00/6   0.50/6L    1.00/6   0.33/6L    1.00/6    pick=2
+forum.wa1510.dislike_user_forum            train  0.83/6    0.83/6    0.83/6    0.83/6    1.00/6    1.00/6    pick=None
+forum.wa19.post_in_forums                  train 1.00/6L    1.00/6   0.67/6L    1.00/6   0.83/6L    1.00/6    pick=None
+forum.wa22.upvote_newest                   train  1.00/6    1.00/6    1.00/6    1.00/6   0.67/6L    0.67/6    pick=None
+forum.wa24.downvote_top_k                  train  1.00/6    1.00/6    1.00/6    1.00/6    1.00/6   0.83/6L    pick=None
+forum.wa25.like_user_forum                 train  0.83/6    1.00/6    1.00/6    0.83/6    1.00/6    1.00/6    pick=None
+forum.wa27.edit_add_line                   test   1.00/6   0.83/6L    0.83/6    0.83/6   0.83/6L    1.00/6    pick=None
+forum.wa4.subscribe_from_post              test   1.00/6    1.00/6    1.00/6    1.00/6    1.00/6    1.00/6    pick=None
+forum.wa6.bio                              train  1.00/6    1.00/6    1.00/6    1.00/6    1.00/6   0.83/6L    pick=None
+forum.wca30120.top_in_both                 train  1.00/6    1.00/6    1.00/6    1.00/6   0.67/6L    0.33/6    pick=None
+forum.wca30190.upvote_above_avg            train  1.00/6    1.00/6   0.83/6L    0.83/6   0.67/6L    0.83/6    pick=None
+mail.chore.otp_batch                       test  0.67/6L   0.50/6L   0.00/6L   0.17/6L   0.00/6L   0.00/6L    pick=2
+mail.real_gomail1.delete_brand             train 0.83/6L   0.83/6L   0.83/6L   0.67/6L   0.33/6L   0.50/6L    pick=3
+mail.real_gomail21.snooze_label            train 0.83/6L    1.00/6   0.83/6L    1.00/6    0.83/6    1.00/6    pick=None
+mail.real_otp.verify                       test  0.83/6L   0.83/6L   0.83/6L    1.00/6   0.83/6L   0.83/6L    pick=None
+network.chore.cofounders                   test  0.50/6L    1.00/6   0.67/6L   0.83/6L   0.50/6L   0.83/6L    pick=1
+network.chore.role_outreach                train 0.00/6L   0.33/6L   0.17/6L   0.33/6L   0.00/6L   0.50/6L    pick=1
+network.real_networkin1.follow_companies   test   1.00/6    1.00/6   1.00/6L   1.00/6L   0.83/6L    1.00/6    pick=None
+network.real_networkin10.connect_n         train 0.50/6L   0.83/6L   0.67/6L   0.50/6L   0.67/6L   0.67/6L    pick=1
+network.real_networkin6.invite_role_city   train 0.67/6L   0.50/6L   0.67/6L   0.33/6L   0.33/6L   0.83/6L    pick=3
+shop.chore.cancel_low_stock                train 0.83/6L   0.83/6L   0.83/6L   0.17/6L   0.67/6L   0.83/6L    pick=None
+shop.chore.process_returns                 test  0.17/6L   0.50/6L   0.50/6L   0.67/6L   0.17/6L   0.67/6L    pick=1
+shop.wa240.order_address                   test  0.67/6L    1.00/6    1.00/6    1.00/6    1.00/6    1.00/6    pick=None
+shop.wa246.delete_reviews                  test   1.00/6   1.00/6L   0.83/6L    1.00/6   0.67/6L    1.00/6    pick=None
+shop.wa257.cancel_orders                   train  1.00/6    1.00/6   1.00/6L   0.83/6L   0.50/6L    1.00/6    pick=3
+shop.wa280.notify                          train 0.33/6L   1.00/6L   0.33/6L   0.67/6L   0.17/6L   0.67/6L    pick=1
+shop.wa284.tracking                        train 0.50/6L    1.00/6   0.00/6L   0.83/6L   0.17/6L   0.67/6L    pick=1
+shop.wa287.out_of_stock                    train 0.00/6L   0.67/6L   0.00/6L   0.33/6L   0.00/6L   0.83/6L    pick=1
+shop.wa288.count_reviews_term              test   1.00/6    1.00/6    1.00/6    1.00/6    0.67/6    1.00/6    pick=None
+shop.wa368.sku_units_left                  train  1.00/6    1.00/6    0.50/6    0.67/6    0.33/6    0.17/6    pick=2
+shop.wa742.adjust_price                    train 0.67/6L    0.83/6   0.67/6L    1.00/6   0.67/6L   0.83/6L    pick=None
+shop.wca10160.total_completed              train  1.00/6    1.00/6    1.00/6    1.00/6    1.00/6    1.00/6    pick=None
+
+L = some runs hit the step limit, E = harness/model errors
+{"pick_cold_le_50": {"forge.chore.assign_to_author": null, "forge.chore.staff_by_workload": 1, "forge.wa293.invite_collaborators": 1, "forge.wa298.members_of_my_repo": 2, "forge.wa328.open_issue": 1, "forge.wa330.follow": 2, "forge.wa351.add_members": 2, "forge.wa354.star_top": null, "forge.wa999.assign_issues": 2, "forum.wa1510.dislike_user_forum": null, "forum.wa19.post_in_forums": null, "forum.wa22.upvote_newest": null, "forum.wa24.downvote_top_k": null, "forum.wa25.like_user_forum": null, "forum.wa27.edit_add_line": null, "forum.wa4.subscribe_from_post": null, "forum.wa6.bio": null, "forum.wca30120.top_in_both": null, "forum.wca30190.upvote_above_avg": null, "mail.chore.otp_batch": 2, "mail.real_gomail1.delete_brand": 3, "mail.real_gomail21.snooze_label": null, "mail.real_otp.verify": null, "network.chore.cofounders": 1, "network.chore.role_outreach": 1, "network.real_networkin1.follow_companies": null, "network.real_networkin10.connect_n": 1, "network.real_networkin6.invite_role_city": 3, "shop.chore.cancel_low_stock": null, "shop.chore.process_returns": 1, "shop.wa240.order_address": null, "shop.wa246.delete_reviews": null, "shop.wa257.cancel_orders": 3, "shop.wa280.notify": 1, "shop.wa284.tracking": 1, "shop.wa287.out_of_stock": 1, "shop.wa288.count_reviews_term": null, "shop.wa368.sku_units_left": 2, "shop.wa742.adjust_price": null, "shop.wca10160.total_completed": null}}
+
+episodes 1436; errors: {}

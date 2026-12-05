@@ -309,3 +309,39 @@ Owner rule (12-04 evening): never reject a correct outcome for its wording. Grad
 - **Baseline per level** (rerunning after the power cut): used to check that the levels really get harder (L1 > L2 > L3) and that L3 is not saturated, not to pick items.
 - **Training:** the 27 train types, curriculum L1 → L2 → L3, mixing earlier levels back in, never the test types.
 - **Budget:** per seed, 13 types × 3 levels × 2 items × 2 conditions = 156 episodes, about 470 for 3 seeds. That must stay under 2 h on the eval server; checked at freeze time.
+
+## 2026-12-04 — From the training plan (research/training-plan.md)
+- **Validation set:** hold out 4 of the 27 train types as a validation set, used only to pick checkpoints, never trained on. The test types stay untouched until the final run.
+- **Judges' vLLM:** the eval must run on vLLM. Halo's vLLM 1.3.0 image failed to load Mini, so the eval installs a pinned vLLM at start. Rehearse it first on the owner's 5090 box, which is free, and only then on a rented GPU, which needs the owner's OK.
+- **Re-freeze:** runs/recallbench_v2_freeze.json must be re-frozen for the 13 test types × 3 levels before any report run.
+- **Round 2:** scored on dev only. Round 3 is the first round under pi.
+
+## 2026-12-04 — Qwen4-35B-A3B as a comparison model (owner)
+Serve it on one 5090 with tuned SGLang (prep: research/qwen4-5090-serving.md, runs/gpus_serve_qwen4.sh). Once the tasks and graders are final, run the same eval on it as on Inkling. 35B in bf16 (~70 GB) does not fit in 32 GB, so a quantized variant will be used. The quantization and speculative-decoding choice come from the prep research, then a short bench sweep on the box like the Inkling tuning.
+
+## 2026-12-05 — Qwen4 serving choice; box resilience
+- **Qwen4-35B-A3B:** use RadixArk/Qwen4-35B-A3B-NVFP4 (pinned commit), the only precision SGLang's guide enables on a 5090, with MTP speculative decoding (NEXTN 3/1/4) on the lmsysorg/sglang:qwen4 image. Departures from the guide's recipe: 64k token pool, max-running 8, chunked prefill 2048, prefix cache on. Fallbacks in order: RADIX=0, then MRR=4, then SPEC=none. See research/qwen4-5090-serving.md. The image and weights were pre-downloaded during the baseline. It gets one GPU after the baseline finishes.
+- **Power-cut resilience, tested on a real outage:** the @reboot cron runs boot.sh, which restarts gpulog, re-queues interrupted jobs, restarts the containers and starts the workers once the servers are healthy (80 s). gpustat now skips corrupted CSV lines.
+## 2026-12-05 — Judge eval hardware
+Declare an H100/B200-class GPU as the eval hardware, at concurrency 8 with 2 items per type per tier (≈470 episodes, est. ≈52 min on an H100). Ours = the folded release checkpoint, since no engine serves Mini LoRA adapters. Compare base vs ours on success, tokens and model time; wall time is inflated by concurrency.
+
+## 2026-12-05 — Cross-model pilot findings (research/xmodel-pilot.md)
+- **Key exposure:** pi got the full environment, so models printed every API key. Fix: an allowlisted environment, a per-episode TMPDIR/HOME, and no reachable shared Chromium debugging port; delegated to the pi agent. No key is in git history or any run file (checked). The owner should rotate the keys.
+- **Episode isolation:** Kimi took over the shared browser over CDP in 9 of 27 episodes. Outcome grading stays, but cross-episode reach must be removed for eval validity.
+- **Solvability:** Kimi-K3.1-Pro solved 27/27 tier-3 train templates cold, so the hard tiers are solvable. DeepSeek-V4-Pro scored 18/27 at tier 2 cold.
+- **Grader note:** feasible tasks pass on the end state even without done; infeasible tasks need done plus no writes, because "no change" without done can't be told apart from not trying. This asymmetry is intended.
+
+## 2026-12-05 — shop.wa287 "mark as out of stock" stays graded as stock = 0
+The base model and DeepSeek sometimes disable the products instead. The shop has no separate stock-status control, so "out of stock" means quantity 0, and a disabled product is not out of stock (it is hidden). The grader is correct; no change. The cold tier-1 failures are partial completions, where the model ran out of steps.
+
+## 2026-12-05 04:10 UTC: harder tier 3 for saturated templates
+- Partial base-Mini tier baseline (849 eps, pi v3, n=2-4/cell): 7 of 13 test types and 9 of 11 forum types are solved ~always at tiers 1-3, so the eval could not show improvement there.
+- Decision: redesign TIER 3 only for those templates (2 agents: forum; non-forum saturated). Tiers 1-2 stay byte-identical; nothing gets easier; the oracle must solve every new T3 within budget. Then bump BENCH_REV, re-measure the changed templates at T3 on non-frozen seeds, and re-freeze.
+
+## 2026-12-05 05:45 UTC: tier-3 hardening landed, BENCH_REV 2026-12-05.2
+- Full tier baseline (base Mini, pi v3, 1,436 eps, 0 errors; research/tier-baseline.md): test cold 0.81/0.76/0.65 by tier, warm 0.90/0.87/0.87.
+- New tier 3 for the 19 saturated templates (ops/audit/tasks/tiers-forum.md "Tier 3 hardening", tiers-t3-hardening.md). Tiers 1-2 byte-identical (checked on ~3,000 instances). Fingerprint c31c763c3feafa30.
+- Library-overlap test: cross-seed row ids are now ignored (library cards come from another seed's DB, where an id is a different row); codes, answers and messages must still never match. Frozen 1003 wa999 vs assign_to_author issue ids 450/487 were a coincidence.
+- Kept: no budget_turns changes. cancel_low_stock / snooze_label / invite_role_city at their largest T3 instances need > half the cold budget (already true at T2); oracle still solves within budget. Revisit only if step-limit failures dominate the re-measure.
+- Default tiers for otp.verify, snooze_label, invite_role_city, cancel_low_stock left at 2: the eval sets the tier explicitly per level.
+- Next: sync to the box, re-measure the 19 changed templates at tier 3 (seeds 7000-7002, cold+warm), then re-freeze.

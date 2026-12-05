@@ -17,8 +17,8 @@ Status (2026-12-04): `eval --harness pi` works locally and on the 5090 box. The 
   - datagen/collect.py also takes `--harness pi`.
 - **Files.**
   - `recall_agent/recall_agent/harness/pi_agent.py`: episode runner, MCP/API server and event converter.
-  - `pi-harness/extension/halo.ts`: the pi extension. It holds the MCP tools under plain names, `done`, and the
-    request log.
+  - `pi-harness/extension/halo.ts`: the pi extension. It registers the episode's MCP servers with pi's built-in MCP,
+    and holds `done`, the context-window guards (v3), the newest-image filter and the request log.
   - `pi-harness/bin/recall`: the bash CLI.
   - `recall_agent/tests/test_pi_harness.py`: 11 tests, including end-to-end runs through real pi against a fake
     OpenAI server.
@@ -39,15 +39,30 @@ a random port) is shared by concurrent episodes, and each episode has its own to
 | `/mcp/recall/<tok>` | extension | recall_lookup / recall_replay. It relays the browser-recall daemon's tool list and calls through the episode's RecallMCP session, so replays are counted and run in the same tab. |
 | `/api/<tok>/{lookup,replay,fetch}` | `recall` CLI in bash | the same recall tools plus a raw `fetch` from the tab |
 
-Tools the model sees:
-- pi's `read`, `bash`, `edit`, `write`;
-- `browser_navigate`, `browser_navigate_back`, `browser_snapshot`, `browser_click`, `browser_type`,
-  `browser_select_option`;
-- `recall_lookup`, `recall_replay`, `done`;
-- `browser_take_screenshot`, only with `--pi-screenshots`.
+Tools the model sees (v4, as sent):
+- pi's `read`, `bash`, `edit`, `write`, and our `done`;
+- `mcp__browser__browser_navigate`, `…_navigate_back`, `…_snapshot`, `…_click`, `…_type`, `…_select_option`;
+- `mcp__browser__browser_take_screenshot` when screenshots are on;
+- `mcp__recall__recall_lookup`, `mcp__recall__recall_replay`.
 
-The descriptions follow research/mcp-tool-design.md §3. The extension registers the MCP tools under their own names
-rather than pi's `mcp__server__tool`, so trajectories keep the tool vocabulary.
+**MCP through pi's built-in support (v4, owner 2026-12-05).**
+- The extension calls `pi.registerMcpServer(name, {url, exposure: "direct", timeout: 180})` for each episode server.
+  pi's default exposure, `codemode`, would hide the tools behind a code tool. With `direct`, pi declares them as
+  `mcp__<server>__<tool>`.
+- pi is started with `--no-extensions --extension builtin:mcp --extension halo.ts`. `--no-extensions` also drops
+  pi's built-in MCP, so it is loaded back explicitly.
+- Rows count tools under their own names: `pi_agent.tool_name` strips `mcp__<server>__` in `tool_calls_by_name` and
+  `n_browser_actions`. n_replays is counted in ToolEnv, as before.
+  - The trajectory and model_calls keep the names as sent.
+  - chain.recorder_note and build_sft's redundancy check also strip the prefix.
+- Tool results: pi's MCP cuts text over 20 KB in the middle; our tool_result cap (16000 chars) applies first.
+- Images in MCP results reach the model (test: two screenshots, one image left in the last request).
+- Descriptions follow research/mcp-tool-design.md §3.
+  - Under pi (v5), the episode server rewrites every tool name in a description or schema to the name pi declares,
+    e.g. "as mcp__browser__browser_snapshot does".
+  - The shared definitions and the Python harness keep the short names.
+  - A test checks that every tool named in the sent tool list exists.
+- Direct MCP tools have no line in the prompt's `<tools>` section. The model reads them from the tool declarations.
 
 **Browser tools: our BrowserSession over MCP rather than Playwright MCP.** I measured snapshot tokens with the Inkling
 tokenizer:
@@ -106,15 +121,15 @@ tokenizer:
 - **Nudges.** If pi settles without `done`, we send one fixed message: "Continue: call a tool, or call done when the
   task is finished." After 3 nudges in a row the run ends.
 - **Prompt (owner, 2026-12-05).** "Neutral" means pi's own default system prompt: preamble, `<tools>`, `<rules>`,
-  `<docs>` and `<cwd>`. It is the same for every model, and `PI_HARNESS_VERSION` is 2.
-  - Our facts reach the prompt through pi's standard extension fields in `extension/halo.ts`.
-  - Each tool has a `promptSnippet`, the first sentence of its description, which becomes its `<tools>` line.
-  - `promptGuidelines` add `<rules>` bullets, facts only:
-    - done: call it when finished, with the answer in `answer`;
-    - infeasible: change nothing and call done with status "infeasible" and the reason;
-    - the browser_* tools are already signed in;
-    - one line on the `recall` CLI.
-  - harness_rev hashes `halo.ts`.
+  `<docs>` and `<cwd>`. It is the same for every model. `PI_HARNESS_VERSION` is 5.
+  - Version 2 put the facts in tool snippets and `<rules>` guidelines.
+  - Since version 4 they are in tool descriptions, facts only:
+    - done's description: call it when finished; the answer goes in `answer`; "infeasible" means change nothing and
+      give the reason in `answer`;
+    - browser_navigate's description (server side): the browser is already signed in to the task's sites;
+    - recall_lookup's description (our recall relay): one sentence on the `recall` CLI.
+  - Only done keeps a `promptSnippet`, its `<tools>` line.
+  - harness_rev hashes `halo.ts` and the server-side tool definitions.
   - The rendered prompt starts "You are a coding assistant running inside pi…" (one run's full text was in the report
     of 2026-12-05).
   - The pi, pi2, pi_shots and pi_mc smokes below ran under version 1, the design-doc prompt passed with
@@ -180,8 +195,15 @@ What the traces show, read by eye:
 
 ## Screenshots (`--pi-screenshots`)
 
-- **Tool.** `browser_take_screenshot` is off by default. It returns a 1280x800 PNG of the viewport (clipped, not full
-  page) plus one text line. The extension passes it to pi as image content.
+- **Tool.** `browser_take_screenshot` returns a 1280x800 PNG of the viewport (clipped, not full page) plus one text
+  line.
+  - Since v4 it is on by default whenever the server takes images (research/browser-control-modality.md: optional,
+    read-only, on demand). eval and collect check this once at start with a 1x1 PNG request, which a text-only
+    SGLang answers with 400.
+  - `--pi-screenshots` / `--no-pi-screenshots` force it on or off.
+  - Only the newest image stays in context: before each model call, the extension's `context` hook replaces older
+    tool-result images with "[older screenshot removed: only the newest is kept]".
+  - Usage is logged per row (`n_screenshots`).
 - **How pi sends it.** pi's openai-completions provider always sends tool-result images as a user message ("Attached
   image(s) from tool result:") right after the tool messages. It never puts them inside the tool message, and only
   does so when the model's `input` includes `"image"`.
@@ -273,6 +295,57 @@ the Python loop.
 - Row size is 70–110 KB.
 - The first box run exposed a reply that was aborted before its request went out (the step limit was hit during
   compaction). Such replies are now dropped first when pairing.
+
+## Isolation: keys and episode escapes (v6, 2026-12-05)
+
+The cross-model pilot (research/xmodel-pilot.md) found two problems:
+- `env` in bash showed every `*_API_KEY` of the caller.
+- In 9 of 27 tier-3 episodes, Kimi found the shared Chromium's `--remote-debugging-port` with `ps aux` and drove the
+  browser over CDP. That browser holds every concurrent episode's tabs. Models also read pi's config, ran `find /`,
+  and curled the episode's MCP endpoint.
+
+**Fixes:**
+- **Environment allowlist.**
+  - pi's process gets only PATH, LANG/LC_*, TERM, USER, LOGNAME, SHELL and the NODE_*/SSL cert variables, plus the
+    provider key named by `--api-key-env` and our settings (HOME, TMPDIR, PI_CODING_AGENT_DIR, PI_OFFLINE, PI_HALO_*,
+    RECALL_API).
+  - bash gets less. The extension replaces pi's bash with pi's own `createBashToolDefinition` (same description and
+    prompt lines) plus a `spawnHook` that keeps only PATH, HOME, TMPDIR, LANG/LC_*, TERM, USER, LOGNAME, SHELL,
+    RECALL_API and pi's PI_SESSION_*/PI_MODEL variables.
+  - So bash never sees the provider key or the PI_HALO_* settings. That includes the MCP URLs with the episode token.
+  - Test: FOO_API_KEY, a *_TOKEN and the provider key are planted. Neither their names nor their values appear in
+    bash `env` or in any request.
+- **Per-episode HOME and TMPDIR** live in the episode's temp folder (`home/`, `tmp/`) and are deleted with it.
+- **The debugging port: Landlock.** Every bash command runs as `bin/sandbox /bin/bash -c CMD`.
+  - The sandbox applies a Landlock policy: Linux ≥ 6.7, ABI 4, unprivileged, no namespaces.
+  - Files are readable only under /usr, /bin, /sbin, /lib*, /etc and pi-harness/bin, and readable and writable only
+    in the episode's folder and /dev. Everything else is denied: other episodes, the repo and its .env, $HOME, and
+    /proc, so `ps` fails.
+  - TCP connect is allowed only to the episode's site ports and the harness API port. The browser's debugging port,
+    the recall daemon, the model server and other episodes' sites are unreachable. TCP bind is denied.
+  - Checked on the box (kernel 6.8, ABI 4): an allowed port answered 200 and a blocked one failed. `ps` failed (no
+    /proc), `~/.bashrc` and `/alex` were denied, the episode folder was writable, and python3 and curl ran.
+  - Where Landlock is missing (macOS dev, older kernels) bash runs unrestricted. Rows record `sandbox`
+    ("landlock" or "none").
+
+**Why Landlock over the other options:**
+- (1) A non-TCP channel for the daemon: Chromium's only non-TCP channel is the pipe Playwright already holds. A CDP
+  multiplexer over it would be a large, fragile change.
+- (2) A per-episode browser context does not help. Contexts share one CDP endpoint, and a per-episode Chromium is
+  just as findable with `ps`.
+- (3) A network namespace or another user for bash: unprivileged user namespaces are blocked on the box
+  (`apparmor_restrict_unprivileged_userns=1`), and there is no sudo.
+- (4) Hiding the port from `ps` alone does not stop `ss`/`lsof` or a port scan, and Chromium has no CDP token.
+- Landlock needs no privileges and blocks the port itself. It also covers files and /proc, and it leaves the daemon,
+  Playwright and pi untouched: only bash is restricted.
+- `recall fetch` and the site URLs keep working, because their ports are on the allowlist.
+
+**Box runs before v6** (baseline on v3):
+- gq workers and jobs have no `*KEY*`/`*TOKEN*`/`*SECRET*` variables. Jobs run `bash -lc`, and ~/.profile and
+  ~/.bashrc export none. OPENAI_API_KEY=x is a dummy.
+- So `env` there cannot leak a key.
+- But bash is unsandboxed. It could reach the CDP port and read files such as `~/.hermes/.env` (present on the box).
+  v6 closes both.
 
 ## Known gaps
 

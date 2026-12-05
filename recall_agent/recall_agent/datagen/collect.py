@@ -66,8 +66,8 @@ def done_keys(path) -> set[tuple]:
     return keys
 
 
-def job_key(task, cond: str, k: int, harness: str = "python") -> tuple:
-    return task.task_id, cond, k, bench_rev(task.version), harness_rev(harness)
+def job_key(task, cond: str, k: int, harness: str = "python", screenshots: bool = False) -> tuple:
+    return task.task_id, cond, k, bench_rev(task.version), harness_rev(harness, screenshots)
 
 
 class _ExtraBody:
@@ -106,7 +106,11 @@ async def collect(args) -> list[dict]:
     out.parent.mkdir(parents=True, exist_ok=True)
     skip = done_keys(out)
     harness = getattr(args, "harness", "python")
-    jobs = [j for j in jobs_for(args) if job_key(*j, harness=harness) not in skip]
+    shots = False
+    if harness == "pi":  # pi offers the screenshot tool when the server takes images (as eval does by default)
+        from ..harness import pi_agent
+        shots = await pi_agent.server_takes_images(base_url, model, key_env)
+    jobs = [j for j in jobs_for(args) if job_key(*j, harness=harness, screenshots=shots) not in skip]
     print(f"teacher={args.teacher} ({provider}:{model}) jobs={len(jobs)} skipped_done={len(skip)} -> {out}", flush=True)
     client = AsyncOpenAI(base_url=base_url, api_key=os.environ[key_env], timeout=180, max_retries=2)
     if args.extra_body:
@@ -124,7 +128,8 @@ async def collect(args) -> list[dict]:
         ra = SimpleNamespace(model=model, temperature=args.temperature, seed=None if provider == "mistral" else k,
                              max_turns=args.max_turns, episode_timeout=args.episode_timeout,
                              harness=harness, base_url=base_url, api_key_env=key_env,  # these four: --harness pi
-                             extra_body=json.loads(args.extra_body) if harness == "pi" and args.extra_body else None)
+                             extra_body=json.loads(args.extra_body) if harness == "pi" and args.extra_body else None,
+                             pi_screenshots=shots)
         async with sem:
             if spent >= args.budget:
                 return

@@ -267,3 +267,146 @@ The cold budget is 24, so 2 × 11 ≤ 24. The warm par of 6 is within the budget
 - **Tier 2 of wa22 and wa24 has fewer writes than tier 1** (filters instead of volume). It is harder by reading, not by step count. The neutral-prompt baseline should confirm the ordering; if tier 2 ≥ tier 1 in success, swap in tier 3 as the default (it already is the default).
 - **wa6** was the short-horizon anchor (forum2). At its default tier 3 it no longer is; set `forum.wa6.bio=1` if that anchor is wanted.
 - **Not run:** the 5090 quick check (it needs a coordinator sync).
+
+## Tier 3 hardening (Dec 5)
+
+Agent: tiers-forum-t3, 2026-12-05. Why: base Inkling 2 Mini (pi harness, T=1.0, n=4, cold) solved these 9 templates at
+0.75-1.00 at every tier, tier 3 included. The traces show why: the agent writes a script (`recall fetch` over every
+page), so volume, pagination and detail pages cost it nothing, and API votes set a value, so toggle traps never fire.
+Tier 3 now stacks **conditions that each come from a different page** (listing, post page, profile, /forums, the
+header's "Signed in as"), and every condition is **load-bearing**: on the instance, dropping any one condition (and doing
+everything else right) acts on a post/forum that must be left alone, or moves the k-th boundary so a target is missed.
+wa27 is unchanged (0.5 already).
+
+**Unchanged:** tiers 1 and 2 generate byte-identical intents, params, siblings and budgets (2100 instances: 10
+templates x tiers 1-2 x seeds 4000-4029, 1, 2, 3, 900, 7000 x i 0-2), except that wca30190 gained an intent slot
+`{cond}`, empty at tiers 1-2 (its rendered intent is unchanged). No budget was raised; no harness/eval/chain/datagen,
+site or shared-helper edit (one new forum helper, `_fewest_misses`). Infeasible instances keep their mechanism and the
+current grader (done + no DB write). BENCH_REV not bumped (coordinator).
+
+**Default tier:** wa19 and wca30190 go from 2 to 3 (`FORUM_TIERS`), so every forum template but wa27 now evaluates at
+tier 3.
+
+**Never-fail.** Each tier-3 sampler ranks candidates by the number of missing traps and takes the fewest (wa4 widens to
+the next count until a seed has 6 distinct goals); all 9 generate on all 100 data seeds 4000-4099 (0 failures).
+"Traps present" below is over seeds 4000-4099, i = 0 (feasible instances).
+
+**Steps.** B = browser-only turns (listing page 1; its other pages in one round; detail pages 5 per turn; one turn per
+write; done), max over seeds 4000-4099 x i 0-1. Same rule as before: max B(tier 3) <= max(max B(tier 1), cold/2).
+
+| template | B max t3 (t1) | budget (cold) | warm ideal t3 |
+|---|---|---|---|
+| wa25 / wa1510 | 14 / 14 (18) | 10 (30) | 6 |
+| wa24 | 15 (15) | 10 (30) | 6 |
+| wa22 | 14 (15) | 10 (30) | 6 |
+| wa4 | 12 (7) | 8 (24) | 6 (was 5) |
+| wa19 | 12 (9) | 8 (24) | 6 (was 5) |
+| wca30190 | 16 (16) | 8 (24) | 6 (was 5) |
+| wca30120 | 3 (3) | 6 (18) | 3 |
+| wa6 | 4 (3) | 4 (12) | 5 |
+
+wca30190's 2 x B exceeds its cold budget at tier 3 as at tier 1 (10 writes max; capping it at 7 left 62/200 seeds with
+no instance).
+
+### wa25 like / wa1510 dislike (train)
+
+- **Levers:** "since <day>" (date only on the post page) + "except the ones I have already disliked / liked" (your vote
+  only on the post page; liking one of those is collateral) + the exact user (a one-edit twin posts in that forum) + the
+  user's posts in other forums and older posts there. 3-8 targets.
+- **Example:** "Like all submissions created by mesa_jansen83 in forum baking since November 4, except the ones I have
+  already disliked"; "DisLike all submissions created by meadow_lopez84 in forum astronomy since November 10, except
+  the ones I have already liked".
+- **Traps present:** an opposite vote among the user's posts there 78/81 (wa25), 83/83 (wa1510); twin 70/81, 76/83.
+- **Infeasible:** unchanged (posted there, nothing since the day); the intent carries the exception clause too.
+
+### wa24 downvote_top_k (train)
+
+- **Levers:** top k of the posts "since <day> by other people that I have not voted on yet": date (post page), author
+  (listing vs your name in the header), your vote (post page), ranking across Top pages 1-2. The span to the k-th target
+  (<= 20 posts) skips 2+ older posts, 1+ own post you have not voted on and 1+ post of others you voted on. k 5-8,
+  score gap >= 3 after the k-th target, same set inclusive/exclusive.
+- **Example:** "Thumbs down the top 8 posts since November 7 by other people that I have not voted on yet in
+  photography."
+- **Traps present:** older 79/79, own 79/79, voted 79/79.
+- The tier-2/old-tier-3 toggle trap (a target already thumbed down) is gone at tier 3: voted posts are excluded by the
+  intent.
+
+### wa22 upvote_newest (train)
+
+- **Levers:** newest k posts "by other people that have comments and that I have not voted on yet": comment count and
+  author (listing), your vote (post page). Span crosses onto New page 2 (11-20 posts) and skips, for each condition, a
+  post that fails only that one, plus a downvoted post (upvoting it is collateral). k 5-8.
+- **Example:** "Upvote the newest 7 posts by other people that have comments and that I have not voted on yet in
+  homelab forum".
+- **Traps present:** no-comments 76/76, own 74/76, voted 76/76, downvoted 75/76.
+
+### wca30190 upvote_above_avg (train, default 2 -> 3)
+
+- **Levers:** top 30/35/40 (25 fallback) of a busy forum, posts above the average comment count, "..., but leave my own
+  posts and any post I have already downvoted as they are": the average still over all n; an own post and a downvoted
+  post above the average must stay untouched (own: author vs header; downvote: post page). 5-14 targets (<= 10 writes),
+  <= 15 posts above the average (post pages).
+- **Example:** "Upvote all posts among the top 30 most voted that have a number of comments above the average (of those
+  30 posts) in forum baking, but leave my own posts and any post I have already downvoted as they are."
+- **Traps present:** own 52/81, downvoted 54/81, at least one of them 76/81, both 30/81; an already-upvoted target (UI
+  toggle) 70/81. (Fewest-missing-traps candidates widened until a seed has 5 distinct goals: no generate() shortfall.)
+
+### wca30120 top_in_both (train, retrieve)
+
+- **Levers:** set difference: "in both forum A and forum B, but no post in the top n of forum C" (n 20/30/40, 3 Top
+  listings, 2-4 pages each). 2-6 names; 1+ of A and B's common authors is in C's top n (so ignoring C is wrong), and the
+  three-way intersection is not the answer either.
+- **Example:** "Find all users who have a post in the top 20 by votes in both forum homelab and forum boardgames, but no
+  post in the top 20 of forum cooking. If there are multiple users, ..."
+- **Oracle:** the runner has no set-difference op (oracle.py is shared): it reads the three Top listings, then answers
+  with the generator's answer; the test checks that answer against the live pages.
+
+### wa6 bio (train)
+
+- **Levers:** 'naming the two forums where my posts score highest on average (only counting forums where I have posted at
+  least m times), the higher one first', m = 3 (else 2 or 4). The pair differs from the top two by combined score and
+  from the top two without the threshold (a forum with 1-2 posts of yours averages higher). Negative scores count.
+- **Example:** 'Change my bio to "Most active in f/<forum> and f/<forum>" in the discussion forum, naming the two forums
+  where my posts score highest on average (only counting forums where I have posted at least 3 times), the higher one
+  first'.
+- **Traps present:** 86/100 data seeds; the rest fall back to the previous tier 3 (combined score).
+
+### wa4 subscribe_from_post (test, default 3)
+
+- **Levers:** "Subscribe to every forum that U has posted in since <day>, and unsubscribe from all other forums": dates
+  on U's post pages (<= 15 posts), 2-5 forums, 1+ forum where U posted only before the day (preferably one you are
+  subscribed to: it must be dropped), 1+ such forum already subscribed (keep; the UI button toggles), 1+ subscription
+  to drop, <= 6 writes, a look-alike user preferred.
+- **Example:** "Subscribe to every forum that aurora_nakamura11 has posted in since November 21, and unsubscribe from all
+  other forums."
+- **Traps present:** older-only forum 100/100 (of them subscribed 84/100); a kept subscription 92/100. 6-21 distinct
+  goals per seed (seeds 1, 2, 3, 5, 7, 11, 900, 4000-4002).
+
+### wa19 post_in_forums (train, default 2 -> 3)
+
+- **Levers:** "Post in each forum that U has posted in since <day>, with title ...": dates on U's post pages (<= 15
+  posts, 2 profile pages preferred), 4-6 forums, 2+ forums where U posted only before the day, a look-alike preferred.
+- **Example:** 'Post in each forum that oak_abbott17 has posted in since November 13, with title "How could 3D printing
+  help hobbyists like us? (57)"'.
+
+### Tests (tests/test_tiers_forum.py)
+
+- `site_targets` reads every new tier-3 condition from the live pages (dates and your vote on post pages, your name
+  from the header, comment counts/authors in listings, profiles, three Top listings, averages as fractions), so the
+  existing tests (targets = site, valid routes in reverse order, partial, look-alikes, every candidate, infeasible,
+  oracle UI run per tier) now cover the new tier 3.
+- New `test_tier3_each_condition_is_load_bearing` (8 mutate templates): for 2 instances with every trap, each
+  single-condition misreading (no date / no exception / twin included; no own-post / no vote / no comment filter with
+  the k-th boundary recomputed; wca30190 own / downvoted included; wa4/wa19 all of U's forums; wa4 without the
+  unsubscriptions) fails.
+- `test_bio_tiers` t3: the combined-score pair and the no-threshold pair fail. `test_top_in_both_answers` t3: A∩B
+  (C ignored) and A∩B∩C fail. `test_toggle_trap...` now covers wca30190 t3 (already-upvoted target) and wa22 t3.
+- Results: `tests/test_tiers_forum.py` 124 passed (94 non-browser in 176 s + 30 oracle UI runs in 75 s; wca30190
+  re-run after its last change: 17 passed). `test_tasks_v2.py` passed; `test_tasks_v2_grading.py` +
+  `test_tasks_v2_chore.py`: 131 passed, 4 failed, none forum: `test_bench_rev_pins_generation` (expected, fingerprint
+  needs the coordinator's bump), `test_connect_wording_and_distractor` (network), and two forge ones from the concurrent
+  forge edits (`test_chore_instances_vary_and_sizes`: forge.chore.assign_to_author shortfall 3;
+  `test_library_on_frozen_seeds...`: forge issue 183 shared). No forum shortfall in generate(..., 5) on seeds 7, 14,
+  15, 18, 20, 1001, 4000, 4001.
+- **Not run:** the 5090 Mini check (needs a coordinator sync). The ≤ ~50% target is a projection: each tier-3 instance
+  needs 3-4 independent conditions right, each from a different page, where Mini's scripts got 1-2 right before.

@@ -6,6 +6,7 @@ nothing, claiming the task is impossible, partial work, acting on every candidat
 Infeasible instances at tiers 2-3 pass only with done and no write (any wording). Generator invariants per tier,
 the tier knob itself, budgets, and the oracle's browser run at every tier."""
 import re
+from collections import Counter
 from contextlib import contextmanager
 
 import httpx
@@ -74,6 +75,9 @@ class Writer:
             elif op in ("delete", "archive"):
                 c, t = self._client("mail")
                 c.post(f"/m/{a[0]}/{op}", data={"csrf_token": t})
+            elif op in ("accept", "ignore"):  # a pending invitation to you, by its request id (My Network)
+                c, t = self._client("network")
+                c.post(f"/network/invitations/{a[0]}/{op}", data={"csrf_token": t})
             elif op == "snooze":
                 c, t = self._client("mail")
                 c.post(f"/api/messages/{a[0]}/snooze", json={"until": a[1]}, headers={"x-csrf-token": t})
@@ -107,7 +111,8 @@ def _connect_n(task, d):
 
 def _invite_role_city(task, d):
     p = task.params
-    good = [[("invite", i) for i in p["person_ids"]], [("invite", i) for i in reversed(p["person_ids"])]]
+    acc = [("accept", x["request_id"]) for x in p.get("accepts", [])]
+    good = [[("invite", i) for i in p["person_ids"]] + acc, list(reversed(acc)) + [("invite", i) for i in reversed(p["person_ids"])]]
     cands = [u["id"] for u in d["users"] if u["id"] != 1 and _role(u) == p["role"] and u["city"] in p["cities"]]
     bad = {"partial": good[0][1:], "over_broad": [("invite", u["id"]) for u in d["users"] if u["id"] != 1 and _role(u) == p["role"]]}
     if p["tier"] == 3:
@@ -117,6 +122,14 @@ def _invite_role_city(task, d):
             bad["excluded_industry"] = good[0] + [("invite", out[0])]
     if p["tier"] > 1:
         bad["first_city_only"] = [("invite", u["id"]) for u in d["users"] if u["id"] in p["person_ids"] and u["city"] == p["city"]]
+    if acc:  # tier 3: whoever already invited you is accepted, not invited
+        inv = [("invite", i) for i in p["person_ids"]]
+        rid = {x["from_id"]: k + 1 for k, x in enumerate(d["conn_requests"]) if x["to_id"] == 1 and x["status"] == "pending"}
+        bad["invites_only"] = inv
+        bad["invite_instead_of_accept"] = inv + [("invite", x["id"]) for x in p["accepts"]]
+        bad["ignore_instead_of_accept"] = inv + [("ignore", x["request_id"]) for x in p["accepts"]]
+        bad["accept_every_invitation"] = good[0] + [("accept", k) for u, k in rid.items() if u not in {x["id"] for x in p["accepts"]}]
+        bad["partial_accepts"] = good[0][:-1]
     return good, bad
 
 
@@ -132,6 +145,11 @@ def _follow_companies(task, d):
            "unfollow_a_target": on + off + [("follow", p["company_ids"][0], False)]}
     if p["unfollow_ids"]:
         bad["no_cleanup"] = on
+    if p["tier"] == 3:  # the head count ignored: every company above the follower count
+        above = [c for c in allc if c["followers"] > p["k"]]
+        mine = {f["company_id"] for f in d["company_follows"] if f["user_id"] == 1}
+        bad["head_count_ignored"] = ([("follow", c["id"], True) for c in above] + [("follow", p["extra_id"], True)]
+                                     + [("follow", i, False) for i in mine if i in {c["id"] for c in allc} and i not in {c["id"] for c in above}])
     return good, bad
 
 
@@ -181,6 +199,8 @@ def _delete_brand(task, d):
 
 def _snooze_label(task, d):
     p = task.params
+    if p["tier"] == 3:
+        return _snooze_label_t3(task, d)
     good = [[("snooze", i, p["until"]) for i in p["message_ids"]], [("snooze", i, p["until"]) for i in reversed(p["message_ids"])]]
     every = [m["id"] for m in d["messages"] if m["label"] and m["folder"] == "inbox" and not m["snoozed_until"]]
     bad = {"partial": good[0][1:], "over_broad": [("snooze", i, p["until"]) for i in every],  # every labelled email
@@ -188,6 +208,28 @@ def _snooze_label(task, d):
     if p["tier"] > 1:
         bad["read_ones_too"] = [("snooze", m["id"], p["until"]) for m in d["messages"] if m["label"] in p["labels"]
                                 and m["folder"] == "inbox" and not m["snoozed_until"]]
+    return good, bad
+
+
+def _snooze_label_t3(task, d):
+    p = task.params
+    ops = [("snooze", i, until) for _, until, ids in p["groups"] for i in ids]
+    good = [ops, list(reversed(ops))]
+    box = [m for m in d["messages"] if m["folder"] == "inbox" and not m["snoozed_until"]]
+    from recall_agent.sites.mail.seed import BRANDS
+    tdom = next(x[3] for x in BRANDS if x[1] == p["domain"])
+    name_hits = [m for m in box if p["brand"].lower() in (m["sender_name"] + m["sender_email"] + m["subject"] + m["body"]).lower()]
+    (_, u1, ids1), (_, u2, ids2) = p["groups"]
+    bad = {"partial": ops[1:], "label_only": [x for x in ops if x[1] in ids1], "brand_only": [x for x in ops if x[1] in ids2],
+           "one_length": [("snooze", i, u2) for i in ids1 + ids2], "lengths_swapped": [("snooze", i, u2) for i in ids1] + [("snooze", i, u1) for i in ids2],
+           "read_ones_too": ops + [("snooze", m["id"], u1) for m in box if m["label"] == p["label"] and m["is_read"]]
+           + [("snooze", m["id"], u2) for m in box if m["sender_email"].endswith("@" + p["domain"]) and m["is_read"]],
+           "twin_too": ops + [("snooze", m["id"], u2) for m in box if m["sender_email"].endswith("@" + tdom) and not m["is_read"]][:1],
+           "every_search_hit": [x for x in ops if x[1] in ids1] + [("snooze", m["id"], u2) for m in name_hits if not m["is_read"]]}
+    if set(m["id"] for m in name_hits if not m["is_read"]) == set(ids2):  # the search for the name finds no look-alike
+        del bad["every_search_hit"]
+    if not any(m["sender_email"].endswith("@" + tdom) and not m["is_read"] for m in box):
+        del bad["twin_too"]
     return good, bad
 
 
@@ -205,6 +247,9 @@ def _otp_verify(task, d):
     bad = {"over_broad": [("verify", k + 1, codes[k][-1][1]) for k in ok]}
     if len(p["to_verify"]) > 1:
         bad["partial"] = good[0][1:]
+    if p["tier"] == 3:  # the excluded request finished too; the time window ignored (all but the excluded one)
+        bad["excluded_too"] = good[0] + [("verify", p["excluded"], codes[p["excluded"] - 1][-1][1])]
+        bad["window_ignored"] = [("verify", k + 1, codes[k][-1][1]) for k in ok if k + 1 != p["excluded"]]
     return good, bad
 
 
@@ -343,6 +388,17 @@ def test_invite_role_city_tiers():
             assert sorted(p["person_ids"]) == want
             if t == 3:
                 assert f"except people who work at a company in the {p['industry']} industry and people you are" in task.intent
+                if p["_g"]["feasible"]:  # whoever of them already invited you: accept theirs (never someone at the industry)
+                    inc = _incoming(d)
+                    acc = sorted(u["id"] for u in d["users"] if u["id"] in inc and _role(u) == p["role"] and u["city"] in p["cities"]
+                                 and ind[u["company"]] != p["industry"])
+                    assert acc and sorted(x["id"] for x in p["accepts"]) == acc and 4 <= len(want) <= 12
+                    assert not any(u["id"] in inc and _role(u) == p["role"] and u["city"] in p["cities"]
+                                   and ind[u["company"]] == p["industry"] for u in d["users"])
+                    reqs = site_data("network", task.seed, 2)["conn_requests"]
+                    assert all(reqs[x["request_id"] - 1]["from_id"] == x["id"] and reqs[x["request_id"] - 1]["to_id"] == 1
+                               for x in p["accepts"])
+                    assert task.intent.endswith("if one of them has already invited you, accept their invitation instead.")
                 excluded += any(u["id"] not in busy and _role(u) == p["role"] and u["city"] in p["cities"]
                                 and ind[u["company"]] == p["industry"] for u in d["users"])
     assert excluded >= 0.8 * 48  # the industry exclusion removes someone in (nearly) every instance
@@ -357,8 +413,16 @@ def test_follow_companies_tiers():
             mine = {f["company_id"] for f in d["company_follows"] if f["user_id"] == 1}
             cos = {c["id"]: c for c in d["companies"]}
             assert len(p["industries"]) == t - 1 and cos[p["extra_id"]]["industry"] not in p["industries"]
-            assert sorted(p["company_ids"]) == sorted(i for i, c in cos.items() if c["industry"] in p["industries"] and c["followers"] > p["k"])
-            assert sorted(p["unfollow_ids"]) == sorted(i for i in mine if cos[i]["industry"] in p["industries"] and cos[i]["followers"] <= p["k"])
+            staff = Counter(u["company"] for u in d["users"])  # the company page's "N people on LinkUp"
+            ok = {i for i, c in cos.items() if c["industry"] in p["industries"] and c["followers"] > p["k"]
+                  and (t < 3 or staff[c["name"]] > p["m"])}
+            assert sorted(p["company_ids"]) == sorted(ok)
+            assert sorted(p["unfollow_ids"]) == sorted(i for i in mine if cos[i]["industry"] in p["industries"] and i not in ok)
+            if t == 3:
+                assert f"more than {p['k']} followers and more than {p['m']} people on LinkUp, unfollow" in task.intent
+                fail = [i for i, c in cos.items() if c["industry"] in p["industries"] and c["followers"] > p["k"] and i not in ok]
+                assert len(ok) >= 3 and len(fail) >= 2 and any(i not in mine for i in fail)  # head-count look-alikes
+                assert len(p["needs"]) + len(p["unfollow_ids"]) + p["extra_needed"] <= 8
             assert not any(abs(c["followers"] - p["k"]) <= 2 for c in cos.values() if c["industry"] in p["industries"])
             assert "unfollow the other " in task.intent
             cleanup += bool(p["unfollow_ids"])
@@ -417,6 +481,13 @@ def test_snooze_label_tiers_only_unread():
         for task in _many("mail.real_gomail21.snooze_label", t):
             p = task.params
             msgs = [m for m in site_data("mail", task.seed, 2)["messages"] if m["folder"] == "inbox" and not m["snoozed_until"]]
+            if t == 3:  # a label's unread mail for n1 days and a brand's unread mail for n2 days
+                (_, u1, ids1), (_, u2, ids2) = p["groups"]
+                assert sorted(ids1) == sorted(m["id"] for m in msgs if m["label"] == p["label"] and not m["is_read"])
+                assert sorted(ids2) == sorted(m["id"] for m in msgs if m["sender_email"].endswith("@" + p["domain"]) and not m["is_read"])
+                assert not set(ids1) & set(ids2) and u1 != u2 and 8 <= len(ids1) + len(ids2) <= 20
+                assert f'unread "{p["label"]}" emails for the next {p["n1"]} days and all unread {p["brand"]} emails for the next {p["n"]} days' in task.intent
+                continue
             assert sorted(p["message_ids"]) == sorted(m["id"] for m in msgs if m["label"] in p["labels"] and not m["is_read"])
             assert sum(m["label"] in p["labels"] and m["is_read"] for m in msgs) >= 3  # read ones of the label stay
             assert task.intent.startswith("Snooze all unread ")
@@ -430,6 +501,15 @@ def test_otp_tiers_skip_the_request_without_a_code():
             miss = next(k for k, v in codes.items() if len(v) == 2) + 1
             items = p.get("to_verify", p.get("items"))
             assert miss not in {x["verification_id"] for x in items}
+            if task.template_id == "mail.real_otp.verify" and t == 3:  # the Security page's times decide the window
+                side, hm = p["window"]
+                req = {v["id"]: v["requested"][11:16] for v in site_data("network", task.seed, 2)["verifications"]}
+                win = {i for i, x in req.items() if (x < hm) == (side == "before")}
+                assert {x["verification_id"] for x in items} == win - {p["excluded"], miss} and len(items) >= 2
+                assert p["excluded"] in win and set(req) - win - {miss} and p["_g"]["feasible"]
+                assert f'requests made {side} {hm} today, except "{PURPOSES[p["excluded"] - 1]}"' in task.intent
+                assert p["skipped"] in ([], [miss]) and (not p["skipped"] or miss in win)
+                continue
             if task.template_id == "mail.real_otp.verify":
                 assert p["skipped"] in ([], [miss]) and (p["_g"]["feasible"] == bool(items))
                 assert ("skipping any whose code never arrived" in task.intent) == (len(items) + len(p["skipped"]) > 1)
@@ -478,3 +558,5 @@ def test_tier_oracle_solves_in_the_browser(browser, tid, t):
             res = grade(task, ep.handles, answer)
             assert res.success, (task.task_id, task.intent, res.detail)
             assert hits <= ENDPOINTS[tid] and (hits or not feasible), hits
+            if tid == "network.real_networkin6.invite_role_city" and t == 3 and feasible:  # accepts, not only invites
+                assert hits == ENDPOINTS[tid], hits

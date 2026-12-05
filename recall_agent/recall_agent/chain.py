@@ -43,7 +43,7 @@ def recorder_note(rec, trajectory: list[dict]) -> str:
             continue
         for tc in m.get("tool_calls") or []:
             f = tc.get("function") or {}
-            if f.get("name") != "browser_click":
+            if (f.get("name") or "").rsplit("__", 1)[-1] != "browser_click":  # pi: mcp__browser__browser_click
                 continue
             try:
                 ref = json.loads(f.get("arguments") or "{}").get("ref")

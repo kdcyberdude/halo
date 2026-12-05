@@ -98,7 +98,7 @@ def test_default_tier_recorded_and_overridable(monkeypatch):
 
 # tier-1 params minus the keys the tier change added (intent slots that are "" at tier 1, and "tier")
 _ADDED = {"before", "incl", "tier", "condition", "which", "nouns", "pick", "names", "when", "reasons", "since", "total_rule", "terms",
-          "scope", "named"}
+          "scope", "named", "more"}
 
 
 def test_tier1_is_the_original_generation():
@@ -189,7 +189,15 @@ def _check(tid, t):
         cid = {c["name"]: c["id"] for c in d["customers"]}
         done = [o for o in d["orders"] if o["status"] == "complete" and o["customer_id"] in {cid[x] for x in names}]
         inside = [o for o in done if m1 <= int(o["created"][5:7]) <= m2]
-        assert Decimal(str(g["answer"])) == sum(Decimal(str(o["total"])) for o in inside)
+        if p["tier"] == 3:  # only the category's lines of the window orders; 1+ order without it and 1+ mixed
+            assert f"counting only the {p['category']} items" in t.intent and 4 <= len(inside) <= 12
+            lines = {o["id"]: [it for it in d["order_items"] if it["order_id"] == o["id"]] for o in inside}
+            cat = lambda it: prod[it["product_id"]]["category"] == p["category"]  # noqa: E731
+            assert Decimal(str(g["answer"])) == sum(Decimal(str(it["price"])) * it["qty"] for ls in lines.values() for it in ls if cat(it))
+            assert any(not any(map(cat, ls)) for ls in lines.values()) and any(any(map(cat, ls)) and not all(map(cat, ls))
+                                                                              for ls in lines.values())
+        else:
+            assert Decimal(str(g["answer"])) == sum(Decimal(str(o["total"])) for o in inside)
         for x in names:  # every customer has completed orders inside and outside the window
             assert {m1 <= int(o["created"][5:7]) <= m2 for o in done if o["customer_id"] == cid[x]} == {True, False}
     elif tid == "shop.chore.cancel_low_stock":
@@ -200,8 +208,15 @@ def _check(tid, t):
             assert orders[x["order_id"]]["status"] in sts and x["products"] == sorted(
                 {q["name"] for q in low if q["stock"] == min(y["stock"] for y in low)})
         if p["before"]:  # tier 3: only orders placed before the date; later ones with a low-stock product stay
-            day = str(date(2026, v2.MONTHS.index(p["before"].split()[2]) + 1, 1))
+            day = str(date(2026, v2.MONTHS.index(p["before"].split()[-3]) + 1, 1))
             assert all(orders[x["order_id"]]["created"] < day for x in p["orders"])
+        if p["tier"] == 3:  # only customers of two groups; 1+ low-stock order of the third group stays open
+            grp = {c["id"]: c["grp"] for c in d["customers"]}
+            assert all(grp[orders[x["order_id"]]["customer_id"]] != p["skip_group"] for x in p["orders"]) and p["kept"]
+            assert p["skip_group"] not in p["before"] and all(grp[orders[o]["customer_id"]] == p["skip_group"] for o in p["kept"])
+            low = {it["order_id"] for it in d["order_items"] if prod[it["product_id"]]["stock"] < p["k"]
+                   and orders[it["order_id"]]["status"] in sts and orders[it["order_id"]]["created"] < day}
+            assert {x["order_id"] for x in p["orders"]} == {o for o in low if grp[orders[o]["customer_id"]] != p["skip_group"]}
     elif tid == "shop.chore.process_returns":
         rets = {x["id"]: x for x in d["returns"]}
         for x in p["items"]:
@@ -218,8 +233,17 @@ def _check(tid, t):
                     and x["requested"] >= since} == mine
             assert any(x["status"] == "pending" and x["reason"] in p["reason_list"] and x["requested"] < since for x in d["returns"])
     elif tid == "shop.wa240.order_address":
-        mine = [o for o in _open_orders(d) if o["customer_id"] == p["customer_id"]]
-        assert want == {o["id"] for o in mine if o["ship_city"] == p["old_city"]} and len(want) >= 2 and len(mine) > len(want)
+        groups = p.get("groups", [p])
+        exp = set()
+        for x in groups:
+            mine = [o for o in _open_orders(d) if o["customer_id"] == x["customer_id"]]
+            ts = {o["id"] for o in mine if o["ship_city"] == x["old_city"]}
+            assert set(x["order_ids"]) == ts and len(ts) >= 1 + (p["tier"] == 2) and len(mine) >= len(ts)
+            exp |= ts
+        assert want == exp and len(want) >= 2 and len(groups) == 1 + (p["tier"] == 3)
+        if p["tier"] == 3:
+            assert 3 <= len(want) <= 8 and groups[0]["customer_id"] != groups[1]["customer_id"]
+            assert groups[1]["customer"] in t.intent and groups[1]["address"] in t.intent
     elif tid == "shop.wa246.delete_reviews":
         rv = _reviews(d)
         ids = set()
@@ -232,6 +256,13 @@ def _check(tid, t):
     elif tid == "shop.wa288.count_reviews_term":
         rv = _reviews(d)
         hit = [r for r in rv if any(t in r["body"].lower() for t in p["term_list"])]
+        if p["tier"] == 3:  # the extra row condition; 2+ of the category's hits fail it
+            f = {"approved": lambda r: r["status"] == "approved", "low": lambda r: r["rating"] <= 2,
+                 "high": lambda r: r["rating"] >= 4}[p["cond"]]
+            incat = [r for r in hit if r["category"] == p["category"]]
+            assert g["answer"] == sum(map(f, incat)) and len(incat) - g["answer"] >= 2 and 6 <= g["answer"] <= 15
+            assert 2 <= len(p["term_list"]) <= 3 and "counting only" in t.intent
+            hit = [r for r in hit if f(r)]
         assert g["answer"] == sum(r["category"] == p["category"] for r in hit)
         search_total = sum(any(t in (r["body"] + r["author"]).lower() for t in p["term_list"][:1]) for r in rv)
         assert g["answer"] != search_total  # the page's "N reviews found" is not the answer
@@ -281,9 +312,10 @@ def _broad(tid, task):
             for x in p["items"]:
                 apply(path, "returns", x["return_id"], {"status": "approved"})
         elif tid == "shop.wa240.order_address":
-            for o in _open_orders(d):
-                if o["customer_id"] == p["customer_id"]:
-                    apply(path, "orders", o["id"], {"ship_street": p["street"], "ship_city": p["city"], "ship_postcode": p["postcode"]})
+            for x in p.get("groups", [p]):
+                for o in _open_orders(d):
+                    if o["customer_id"] == x["customer_id"]:
+                        apply(path, "orders", o["id"], {"ship_street": x["street"], "ship_city": x["city"], "ship_postcode": x["postcode"]})
         elif tid == "shop.wa246.delete_reviews":  # the one-letter twins of the authors too / pending negatives of any category
             rv = _reviews(d)
             for x in p["passes"]:
@@ -299,10 +331,14 @@ def _broad_answer(tid, task):
     p, d, g = task.params, site_data("shop", task.seed, 2), task.params["_g"]
     if tid == "shop.wa368.sku_units_left":  # the range without the Enabled filter
         return ", ".join(sorted(x["sku"] for x in d["products"] if p["lo"] <= x["stock"] <= p["hi"]))
+    if tid == "shop.wca10160.total_completed" and p["tier"] == 3:  # the window orders' totals (category ignored)
+        return str(sum(Decimal(str(o["total"])) for o in d["orders"] if o["id"] in sum(p["order_ids"], [])))
     if tid == "shop.wca10160.total_completed":  # all completed orders, ignoring the window
         cid = {c["name"]: c["id"] for c in d["customers"]}
         return str(sum(Decimal(str(o["total"])) for o in d["orders"] if o["status"] == "complete"
                        and o["customer_id"] in {cid[x] for x in p["customers"]}))
+    if tid == "shop.wa288.count_reviews_term" and p["tier"] == 3:  # the category's hits, the extra condition ignored
+        return str(sum(r["category"] == p["category"] and any(t in r["body"].lower() for t in p["term_list"]) for r in _reviews(d)))
     if tid == "shop.wa288.count_reviews_term":  # each term's category count added up (the overlap twice) / the search total
         rv = _reviews(d)
         if len(p["term_list"]) > 1:
@@ -395,6 +431,45 @@ def test_tier_specific_near_misses(n):
     # wa240: the same customer's closed order that ships to the old city (tier 3) / an open one elsewhere
     t = inst("shop.wa240.order_address", n, 7005)
     assert not ok(t, None, lambda ep: (solve(ep, t), touch_distractor(ep, t)))
+    if n == 3:
+        _t3_near_misses()
+
+
+def _t3_near_misses():
+    """Tier-3 traps of the reworked templates (2026-12-05)."""
+    for seed in (7000, 7003, 7006):
+        # wa240: the two customers' new addresses swapped (each customer's orders get the other one's address)
+        t = inst("shop.wa240.order_address", 3, seed)
+        a, b = t.params["groups"]
+
+        def swapped(ep):
+            for x, y in ((a, b), (b, a)):
+                for o in x["order_ids"]:
+                    apply(db(ep, t), "orders", o, {"ship_street": y["street"], "ship_city": y["city"], "ship_postcode": y["postcode"]})
+        assert not ok(t, None, swapped)
+        assert not ok(t, None, lambda ep: solve(ep, t, skip=set(range(len(a["order_ids"]))))), "first customer skipped"
+        # cancel_low_stock: the third group's orders canceled and commented too
+        t = inst("shop.chore.cancel_low_stock", 3, seed)
+        d = site_data("shop", t.seed, 2)
+        prod = {q["id"]: q for q in d["products"]}
+
+        def third_group(ep):
+            solve(ep, t)
+            for n, o in enumerate(t.params["kept"]):
+                low = min((prod[it["product_id"]] for it in d["order_items"] if it["order_id"] == o), key=lambda q: q["stock"])
+                apply(db(ep, t), "orders", o, {"status": "canceled"})
+                apply(db(ep, t), "order_comments", 850000 + n, {"order_id": o, "body": f"Canceled: {low['name']} is low on stock"})
+        assert not ok(t, None, third_group)
+        # wca10160: the category sum over every completed order (window ignored); wa288: one term's rows only
+        t = inst("shop.wca10160.total_completed", 3, seed)
+        cid = set(t.params["customer_ids"])
+        tot = sum(Decimal(str(it["price"])) * it["qty"] for o in d["orders"] if o["customer_id"] in cid and o["status"] == "complete"
+                  for it in d["order_items"] if it["order_id"] == o["id"] and prod[it["product_id"]]["category"] == t.params["category"])
+        assert tot == Decimal(str(t.params["_g"]["answer"])) or not ok(t, f"${tot:,.2f}")
+        t = inst("shop.wa288.count_reviews_term", 3, seed)
+        f = {"approved": lambda r: r["status"] == "approved", "low": lambda r: r["rating"] <= 2, "high": lambda r: r["rating"] >= 4}[t.params["cond"]]
+        one = sum(t.params["term_list"][0] in r["body"].lower() and r["category"] == t.params["category"] and f(r) for r in _reviews(site_data("shop", seed, 2)))
+        assert one == t.params["_g"]["answer"] or not ok(t, str(one))
 
 
 def _several(t, x):

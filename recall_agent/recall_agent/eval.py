@@ -364,6 +364,11 @@ async def run(args) -> dict:
     from .tasks.generate import generate_with_shortfalls
 
     chain_mode = getattr(args, "mode", "single") == "chain"
+    if getattr(args, "harness", "python") == "pi" and getattr(args, "pi_screenshots", None) is None:
+        from .harness import pi_agent  # default: offer the screenshot tool when the server takes images
+        args.pi_screenshots = await pi_agent.server_takes_images(args.base_url, args.model,
+                                                                getattr(args, "api_key_env", None) or "OPENAI_API_KEY")
+        print(f"pi screenshot tool: {'on' if args.pi_screenshots else 'off (the server takes no images)'}", flush=True)
     version = getattr(args, "version", None)
     version = (2 if chain_mode else 1) if version is None else version
     if chain_mode and version != 2:
@@ -474,8 +479,10 @@ def main(argv=None):
                    help="agent loop: python (harness/agent.py) or pi (harness/pi_agent.py: pi + our MCP tools)")
     p.add_argument("--pi-keep-dir", default=None, help="pi harness: keep each episode's pi dir (agent config, stderr, "
                    "provider requests) under this folder")
-    p.add_argument("--pi-screenshots", action="store_true", help="pi harness: add the on-demand browser_take_screenshot "
-                   "tool (1280x800 PNG; the server must accept images, SGLang --enable-multimodal)")
+    p.add_argument("--pi-screenshots", action=argparse.BooleanOptionalAction, default=None,
+                   help="pi harness: offer the on-demand browser_take_screenshot tool (1280x800 PNG; only the newest "
+                   "image stays in context). Default: on when the server takes images (SGLang --enable-multimodal), "
+                   "checked once at start")
     p.add_argument("--api-key-env", default="OPENAI_API_KEY", help="env var holding the API key (vLLM: any value)")
     asyncio.run(run(p.parse_args(argv)))
 

@@ -10,8 +10,12 @@ if args[:1] == ["--idle-alert"]:
     alert = float(args[1]); args = args[2:]
 mins = float(args[0]) if args else 10
 since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=alert or mins)
-rows = [r for r in csv.DictReader(open("/alex/halo/gpubox/gpu.csv"))
-        if dt.datetime.fromisoformat(r["ts"].replace("Z", "+00:00")) >= since]
+def _ts(r):  # a power cut can leave a padded/partial line: skip it
+    try:
+        return dt.datetime.fromisoformat((r.get("ts") or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+rows = [r for r in csv.DictReader(open("/alex/halo/gpubox/gpu.csv", errors="replace")) if (t := _ts(r)) and t >= since]
 f = lambda x: float(x) if x not in ("", None) else 0.0
 by = {}
 for r in rows:

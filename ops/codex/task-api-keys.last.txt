@@ -1,0 +1,12 @@
+All seven items failed. Computer Use was denied access to the running Brave window.
+
+- Nebius Token Factory — failed, Brave access denied.
+- Mistral — failed, Brave access denied.
+- Tavily — failed, Brave access denied.
+- Firecrawl — failed, Brave access denied.
+- White Circle — failed, Brave access denied.
+- Modal — failed, Brave access was required to authorize the CLI.
+- Baseten — failed, Brave access denied.
+
+Created an empty `.env` with mode `600` and verified the [seven-item report](/Users/kd/Desktop/proj/halo/ops/codex/task-api-keys.result.txt).
+

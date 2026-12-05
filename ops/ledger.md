@@ -38,3 +38,4 @@ Total so far: ~$118 (+ running selfplay). Modal ≈$50 of $200; Nebius ≈$43 of
 - Hugging Face: credits left $147.86; current period usage $7.02. Public storage 4.9 TB of 6.9 TB (2 TB free); private 1,274 GB of 100 GB (over).
 - Mistral: $28.21 of $100 (usage page, earlier today). OpenAI, White Circle, Baseten, OpenRouter: unused.
 - Total ≈ $106 + $20 + ~$9 + $28 ≈ $163 of ~$570.
+| 2026-12-05 | Nebius | xmodel pilot (RecallBench v2 train s8000, pi harness): DeepSeek-V4-Pro-0813 ~7.3M prompt/0.37M compl tokens, Kimi-K3.1-Pro ~5.2M/0.29M; 2 smokes + 4 runs + 2 reruns, 175 episodes | done | ~11.8 est. ($10.1–11.8 with prompt caching, $24 ceiling if no cache hits; check Nebius usage page) |

@@ -15,7 +15,7 @@ from .templates import TEMPLATES, Task, TaskTemplate
 # or verdict (tests/test_tasks_v2_grading.py pins a fingerprint of generation to it). eval and collect write it into
 # every row ("bench_rev"), collect's resume and build_grpo's groups key on it, so rollouts of a changed task never mix
 # with old ones. v0/v1 are frozen: "" (also what rows written before revisions existed read as).
-BENCH_REV = {0: "", 1: "", 2: "2026-12-05.1"}
+BENCH_REV = {0: "", 1: "", 2: "2026-12-05.2"}
 
 
 def bench_rev(version: int) -> str:

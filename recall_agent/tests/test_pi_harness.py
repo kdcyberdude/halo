@@ -234,8 +234,8 @@ def test_pi_episode_end_to_end(tmp_path):
     import uvicorn
     from recall_agent.harness.recall_client import free_port
 
-    script = [("Read the page first.", [("browser_snapshot", {})]),
-              ("Click and check the recall CLI.", [("browser_click", {"ref": "e1"}),
+    script = [("Read the page first.", [("mcp__browser__browser_snapshot", {})]),
+              ("Click and check the recall CLI.", [("mcp__browser__browser_click", {"ref": "e1"}),
                                                    ("bash", {"command": "recall replay shop.cancel '{\"order_id\": 7}'"})]),
               ("All done.", [("done", {"status": "success", "answer": [3, "x"]})])]
     app, requests = _fake_model(script)
@@ -261,21 +261,26 @@ def test_pi_episode_end_to_end(tmp_path):
     assert r["n_turns"] == 3 and r["tool_calls_by_name"] == {"browser_snapshot": 1, "browser_click": 1, "bash": 1, "done": 1}
     assert r["n_replays"] == 1  # the bash script's replay went through the episode's ToolEnv
     assert (r["prompt_tokens"], r["completion_tokens"], r["reasoning_tokens"]) == (6000, 150, 60)
-    names = {t["function"]["name"] for t in r["tools"]}
-    assert {"browser_navigate", "browser_click", "recall_lookup", "recall_replay", "done", "bash", "read"} <= names
-    assert not any(n.startswith("mcp__") for n in names)  # our tools keep their own names
+    names = {t["function"]["name"] for t in r["tools"]}  # pi's built-in MCP, exposure direct: mcp__<server>__<tool>
+    assert {"mcp__browser__browser_navigate", "mcp__browser__browser_click", "mcp__recall__recall_lookup",
+            "mcp__recall__recall_replay", "done", "bash", "read"} <= names
+    assert not {"codemode", "tool_search"} & names  # direct: declared as tools, not behind a code tool
+    desc = {t["function"]["name"]: t["function"]["description"] for t in r["tools"]}
+    assert "already signed in" in desc["mcp__browser__browser_navigate"]  # facts in the server's tool descriptions
+    assert "`recall` command uses the browser's signed-in session" in desc["mcp__recall__recall_lookup"]
+    assert 'change nothing, and give the reason' in desc["done"]
+    # every tool named in a description or schema is a tool pi declared, under that exact name
+    import re
+    mentioned = set(re.findall(r"(?<![\w])(?:mcp__\w+?__)?(?:browser|recall)_[a-z_]+", json.dumps(r["tools"])))
+    assert mentioned and mentioned <= names, mentioned - names
+    assert "mcp__browser__browser_snapshot does" in desc["mcp__browser__browser_click"]
     tool_out = [m["content"] for m in r["trajectory"] if m["role"] == "tool"]
     assert tool_out[0].startswith("title: T") and "check_passed: True" in tool_out[2]
-    # what pi sent: pi's own default system prompt carrying our facts as tool snippets/guidelines, our tools, no
-    # reasoning_effort, and every earlier turn's reasoning back under reasoning_content (the Inkling template renders it)
+    # what pi sent: pi's own default system prompt, our tools, no reasoning_effort, and every earlier turn's
+    # reasoning back under reasoning_content (the Inkling template renders it)
     last = requests[-1]
     sp = last["messages"][0]["content"]
-    for fact in ("Call done when the task is finished. If the task asks a question, put the answer in done's `answer`.",
-                 'change nothing and call done with status "infeasible" and the reason in `answer`.',
-                 "The browser used by the browser_* tools is already signed in to the task's sites.",
-                 "In bash, the `recall` command uses the browser's signed-in session",
-                 "browser_click: Click the element with this ref.", "done: End the task and give the reply to the user"):
-        assert fact in sp, fact
+    assert "done: End the task and give the reply to the user" in sp
     assert "<cwd>" in sp and "pi_ep_" in sp  # pi's sections, with the neutral temp cwd
     (tmp_path / "system_prompt.txt").write_text(sp)
     assert "reasoning_effort" not in last and last["temperature"] == 0.0 and last["seed"] == 1
@@ -296,6 +301,7 @@ def test_pi_episode_end_to_end(tmp_path):
     assert seg["completion"][-1]["tool_calls"][0]["function"]["name"] == "done"
     assert seg["completion"][-1]["reasoning_content"] == "All done."
     assert r["tools"] == requests[0]["tools"]  # the schemas as sent
+    (tmp_path / "tools.json").write_text(json.dumps(r["tools"], indent=1))
 
 
 @needs_pi
@@ -503,8 +509,9 @@ def test_browser_tools_and_fetch_with_session_and_csrf():
 
 @needs_pi
 def test_pi_episode_screenshot_tool_sends_the_image(tmp_path):
-    """--pi-screenshots: the tool is listed, its PNG reaches the model (pi puts tool-result images in a user message
-    right after the tool results), the row keeps only a count."""
+    """--pi-screenshots: the tool is listed, its PNG reaches the model through pi's built-in MCP (pi puts tool-result
+    images in a user message right after the tool results), only the newest image stays in the context, the row keeps
+    only a count."""
     import base64
     import uvicorn
     from types import SimpleNamespace
@@ -521,7 +528,8 @@ def test_pi_episode_screenshot_tool_sends_the_image(tmp_path):
 
     env = FakeEnv()
     env.session = SimpleNamespace(page=Page())
-    app, requests = _fake_model([("Look.", [("browser_take_screenshot", {})]), ("Seen.", [("done", {"answer": "ok"})])])
+    shot = "mcp__browser__browser_take_screenshot"
+    app, requests = _fake_model([("Look.", [(shot, {})]), ("Again.", [(shot, {})]), ("Seen.", [("done", {"answer": "ok"})])])
 
     async def go(screenshots):
         port = free_port()
@@ -538,16 +546,19 @@ def test_pi_episode_screenshot_tool_sends_the_image(tmp_path):
             await pi_agent.stop_episode_server()
 
     r = asyncio.run(go(True))
-    assert r["finished"] and r["n_screenshots"] == 1 and r["n_browser_actions"] == 1
-    assert "browser_take_screenshot" in {t["function"]["name"] for t in r["tools"]}
+    assert r["finished"] and r["n_screenshots"] == 2 and r["n_browser_actions"] == 2
+    assert r["tool_calls_by_name"] == {"browser_take_screenshot": 2, "done": 1}  # counted without the mcp__ prefix
+    assert shot in {t["function"]["name"] for t in r["tools"]}
     tool_msg = next(m for m in r["trajectory"] if m["role"] == "tool")
     assert tool_msg["images"] == 1 and "data" not in json.dumps(tool_msg)
     msgs = requests[1]["messages"]
     i = next(k for k, m in enumerate(msgs) if m["role"] == "tool")
     assert msgs[i + 1]["role"] == "user" and msgs[i + 1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+    last = json.dumps(requests[2]["messages"])  # two screenshots taken: only the newest is still an image
+    assert last.count("data:image/png;base64,") == 1 and "[older screenshot removed: only the newest is kept]" in last
     requests.clear()
     r = asyncio.run(go(False))  # off by default: not listed, so the call fails as an unknown tool
-    assert "browser_take_screenshot" not in {t["function"]["name"] for t in r["tools"]} and r["n_screenshots"] == 0
+    assert shot not in {t["function"]["name"] for t in r["tools"]} and r["n_screenshots"] == 0
 
 
 @needs_pi
@@ -583,3 +594,78 @@ def test_pi_episode_big_result_is_cut_and_completion_fits_the_window():
     n = len(json.dumps(last["messages"])) + len(json.dumps(last.get("tools", [])))
     budget = last.get("max_completion_tokens") or last.get("max_tokens")
     assert budget and n / 2.3 + budget <= 32768
+
+
+def test_tool_name_strips_pis_mcp_prefix_and_image_probe():
+    from recall_agent.harness.recall_client import free_port
+
+    assert pi_agent.tool_name("mcp__browser__browser_click") == "browser_click"
+    assert pi_agent.tool_name("mcp__recall__recall_replay") == "recall_replay"
+    assert pi_agent.tool_name("bash") == "bash" and pi_agent.tool_name("done") == "done"
+    # the screenshot default: the server takes images (200) or not (400 "Model only supports text input", or down)
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+    import uvicorn
+
+    async def go(status):
+        app = Starlette(routes=[Route("/v1/chat/completions", lambda req: JSONResponse({}, status_code=status), methods=["POST"])])
+        port = free_port()
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+        task = asyncio.ensure_future(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.02)
+        try:
+            return await pi_agent.server_takes_images(f"http://127.0.0.1:{port}/v1", "mini")
+        finally:
+            server.should_exit = True
+            await task
+
+    assert asyncio.run(go(200)) is True and asyncio.run(go(400)) is False
+    assert asyncio.run(pi_agent.server_takes_images(f"http://127.0.0.1:{free_port()}/v1", "mini")) is False
+
+
+@needs_pi
+def test_bash_sees_no_keys_and_its_own_home_and_tmp(monkeypatch):
+    """Pilot 2026-12-05: `env | grep -i pi_` showed every *_API_KEY of the caller. pi gets an allowlisted environment;
+    its bash gets less (no provider key, no PI_HALO_*), plus the episode's own HOME and TMPDIR."""
+    import uvicorn
+    from recall_agent.harness.recall_client import free_port
+
+    monkeypatch.setenv("FOO_API_KEY", "s3cr3t-foo")
+    monkeypatch.setenv("SOME_SERVICE_TOKEN", "s3cr3t-tok")
+    monkeypatch.setenv("OPENAI_API_KEY", "s3cr3t-provider")  # pi's own provider key: pi has it, bash must not
+    app, requests = _fake_model([("Look around.", [("bash", {"command": "env; echo HOME=$HOME TMPDIR=$TMPDIR; touch $TMPDIR/x"})]),
+                                 ("Done.", [("done", {"answer": "ok"})])])
+    env = FakeEnv()
+
+    async def go():
+        port = free_port()
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+        task = asyncio.ensure_future(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.02)
+        try:
+            return await pi_agent.run_pi_episode(env, "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", max_turns=5)
+        finally:
+            server.should_exit = True
+            await task
+            await pi_agent.stop_episode_server()
+
+    r = asyncio.run(go())
+    out = next(m["content"] for m in r["trajectory"] if m["role"] == "tool")
+    for leak in ("s3cr3t", "FOO_API_KEY", "SOME_SERVICE_TOKEN", "OPENAI_API_KEY", "PI_HALO_", "PI_CODING_AGENT_DIR"):
+        assert leak not in out, leak
+    assert "RECALL_API=" in out  # the recall CLI still works
+    home = next(x for x in out.split() if x.startswith("HOME=")).split("=", 1)[1]
+    tmpd = next(x for x in out.split() if x.startswith("TMPDIR=")).split("=", 1)[1]
+    assert "pi_ep_" in home and home.endswith("/home") and tmpd.endswith("/tmp") and "pi_ep_" in tmpd
+    assert not os.path.exists(home)  # deleted with the episode
+    assert r["sandbox"] in ("landlock", "none")
+    assert "s3cr3t" not in json.dumps(requests)  # nor in anything sent to the model
+
+
+def test_sandbox_spec_allows_only_the_episode():
+    spec = pi_agent.sandbox_spec(pi_agent.Path("/tmp/pi_ep_x"), ["http://127.0.0.1:4100", "http://127.0.0.1:5001/", "http://h"])
+    assert spec["connect"] == [80, 4100, 5001] and spec["rw"] == ["/tmp/pi_ep_x", "/dev"]
+    assert str(pi_agent.PI_DIR / "bin") in spec["ro"] and "/tmp" not in spec["ro"] + spec["rw"]

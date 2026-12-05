@@ -64,7 +64,7 @@ def batch_replays(messages: list[dict]) -> list[dict]:
 
 
 def calls(messages: list[dict]) -> list[tuple[str, str]]:
-    return [(tc["function"]["name"], json.dumps(tc["function"]["arguments"], sort_keys=True))
+    return [(tc["function"]["name"].rsplit("__", 1)[-1], json.dumps(tc["function"]["arguments"], sort_keys=True))  # pi: mcp__<server>__<tool>
             for m in messages if m["role"] == "assistant" for tc in m.get("tool_calls") or []]
 
 

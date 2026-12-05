@@ -98,7 +98,7 @@ def test_chore_instances_vary_and_sizes():
         "network.chore.cofounders", "shop.chore.process_returns", "forge.chore.assign_to_author", "forum.wca30190.upvote_above_avg"}
     bounds = {"network.chore.role_outreach": (6, 14), "network.chore.cofounders": (6, 18), "mail.chore.otp_batch": (6, 10),  # tier 2 (eval default): 3-5 verified + deleted
               "shop.chore.cancel_low_stock": (8, 24), "shop.chore.process_returns": (7, 10),
-              "forge.chore.staff_by_workload": (6, 11), "forge.chore.assign_to_author": (4, 10),
+              "forge.chore.staff_by_workload": (6, 11), "forge.chore.assign_to_author": (4, 11),  # tier 3 (default): 4-11
               "forum.wca30190.upvote_above_avg": (4, 15), "forum.wca30120.top_in_both": (1, 6),
               "shop.wca10160.total_completed": (1, 1)}
     for k, (lo, hi) in bounds.items():

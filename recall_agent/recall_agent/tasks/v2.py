@@ -159,7 +159,7 @@ def tier_of(tid: str) -> int | None:
 # tier fits eval's turn limit (3 x budget_turns in every condition) and needs no more writes than tier 1's largest case.
 FORUM_TIERS = {"forum.wa25.like_user_forum": 3, "forum.wa1510.dislike_user_forum": 3, "forum.wa24.downvote_top_k": 3,
                "forum.wa22.upvote_newest": 3, "forum.wa4.subscribe_from_post": 3, "forum.wa6.bio": 3,
-               "forum.wa27.edit_add_line": 2, "forum.wa19.post_in_forums": 2, "forum.wca30190.upvote_above_avg": 2,
+               "forum.wa27.edit_add_line": 2, "forum.wa19.post_in_forums": 3, "forum.wca30190.upvote_above_avg": 3,
                "forum.wca30120.top_in_both": 3}
 FORUM_TIER_OVERRIDE: dict[str, int] = {}
 
@@ -223,6 +223,21 @@ def _user_votes(value, tid):
             else:
                 total = Counter(p["author_id"] for p in d["posts"] if p["author_id"] != 1)
                 f, u = r.choice(sorted((f, u) for u, n in total.items() if n >= 5 for f in fname if by[(f, u)] == 0))
+        elif tier == 3 and feasible:  # since <day>, except the posts you already voted the other way (your vote shows only
+            cands = []  # on the post page): 3-8 targets, 1+ such vote among the user's posts since then, 2+ older posts
+            for (f, u), n in sorted(by.items()):  # there, and a look-alike twin posting in that forum (where the data has one)
+                if not 5 <= n <= 15:
+                    continue
+                ps = [p for p in d["posts"] if p["forum_id"] == f and p["author_id"] == u]
+                twin = any(g == f and v != u and _near(uname[v], uname[u]) for g, v in by)
+                for x in _days(d):
+                    new = _since(ps, x)
+                    if new is None or len(ps) - len(new) < 2:
+                        continue
+                    keep = [p for p in new if mine.get(p["id"]) != -value]
+                    if 3 <= len(keep) <= 8:
+                        cands.append((2 * (len(keep) == len(new)) + (not twin), f, u, x))
+            _, f, u, day = r.choice([c for c in cands if c[0] == min(c[0] for c in cands)])
         else:  # tier 2: "since <day>" (dates only on post pages) splits the user's posts there; tier 3 also needs
             cands = []  # a look-alike twin posting in that forum and a target you already voted on
             for (f, u), n in sorted(by.items()):
@@ -239,6 +254,8 @@ def _user_votes(value, tid):
             _, f, u, day = r.choice([c for c in cands if c[0] == min(c[0] for c in cands)])  # tier 3: the twin-free
             # instances only on the few data seeds without one (4 of 100)
         ids = [p["id"] for p in d["posts"] if p["forum_id"] == f and p["author_id"] == u and (day is None or _day(p) > day)]
+        kept = [i for i in ids if mine.get(i) == -value] if tier == 3 else []  # tier 3: already voted the other way
+        ids = [i for i in ids if i not in kept]
         stem = uname[u].rstrip("0123456789")[:6]
         near = [p["id"] for p in d["posts"] if p["forum_id"] == f and p["author_id"] not in (u, 1)
                 and uname[p["author_id"]].startswith(stem)]
@@ -247,9 +264,13 @@ def _user_votes(value, tid):
         rest = [p["id"] for p in d["posts"] if p["forum_id"] == f and p["author_id"] != u]
         want, side, needs = _vote_targets(ids, value, mine)
         since = f" since {_on(day)}" if day else ""
+        why = f"{uname[u]} has not submitted anything in forum {fname[f]}{since}"
+        if tier == 3:
+            since += f", except the ones I have already {'disliked' if value == 1 else 'liked'}"
+            older = [i for i in older if i not in kept]
         return {"user": uname[u], "forum": fname[f], "since": since, "tier": tier, "post_ids": ids, "needs": needs,
-                "_g": G(feasible, want, side=side, distractor=_vote_distractor(d, older + near + other + rest, value),
-                        why=f"{uname[u]} has not submitted anything in forum {fname[f]}{since}")}
+                "_g": G(feasible, want, side=side, distractor=_vote_distractor(d, kept + older + near + other + rest, value),
+                        why=why)}
     return fn
 
 
@@ -296,6 +317,28 @@ def _(d, r, feasible):
     if tier == 1:
         f, k, ps = _ranked(d, r, lambda p: (p["score"], p["id"]), lambda a, b: a["score"] - b["score"] >= 3, reverse=True)
         rest = ps[k:]
+    elif tier == 3:  # the top k of the posts since <day> that others wrote and you have not voted on yet: dates and your
+        cands = []  # votes show only on post pages, authors in the listing; the span to the k-th target (at most 20 posts,
+        for f in sorted(fname):  # 2 Top pages) skips 2+ older posts, 1+ of your own posts and 1+ post you voted on
+            top = sorted((p for p in d["posts"] if p["forum_id"] == f), key=lambda p: (p["score"], p["id"]), reverse=True)
+            for x in _days(d):
+                new = [p for p in top if _day(p) >= x and p["author_id"] != 1 and p["id"] not in mine]
+                strict = [p for p in new if _day(p) > x]
+                for k in range(5, min(8, len(strict) - 1) + 1):
+                    if new[:k] != strict[:k] or new[k - 1]["score"] - max(new[k]["score"], strict[k]["score"]) < 3:
+                        continue
+                    span = top[:top.index(new[k - 1]) + 1]
+                    if len(span) > 20:
+                        continue
+                    fresh = [p for p in span if _day(p) > x]
+                    miss = (sum(_day(p) < x for p in span) < 2) + (not any(p["author_id"] == 1 and p["id"] not in mine for p in fresh)) \
+                        + (not any(p["author_id"] != 1 and p["id"] in mine for p in fresh))
+                    cands.append((miss, f, k, x))
+        _, f, k, x = r.choice([c for c in cands if c[0] == min(c[0] for c in cands)])
+        top = sorted((p for p in d["posts"] if p["forum_id"] == f), key=lambda p: (p["score"], p["id"]), reverse=True)
+        ps = [p for p in top if _day(p) > x and p["author_id"] != 1 and p["id"] not in mine]
+        rest = [p for p in top if p not in ps[:k]]
+        when = f"since {_on(x)} by other people that I have not voted on yet"
     else:  # the top k of the posts since <day>: each top post's date is on its page; older top posts (and at tier 3 a
         cands = []  # target you already thumbed down) sit between the targets
         lo, hi, skip = (4, 8, 2) if tier == 2 else (6, 8, 4)  # the k-th target within the first 2 Top pages: at most 20
@@ -340,6 +383,23 @@ def _(d, r, feasible):
     if tier == 1:
         f, k, ps = _ranked(d, r, lambda p: (p["created"], p["id"]), lambda a, b: a["created"] != b["created"], reverse=True)
         sel, rest = ps, ps[k:]
+    elif tier == 3:  # the newest k posts with comments that others wrote and you have not voted on yet (counts and
+        n_comments = Counter(c["post_id"] for c in d["comments"])  # authors in the listing, your vote only on the post
+        cands = []  # page): the span to the k-th target crosses onto New page 2 (11-20 posts) and skips, each failing just
+        for f in sorted(fname):  # one condition, 1+ post without comments, 1+ of your own and 1+ you voted on (a downvote)
+            ps = sorted((p for p in d["posts"] if p["forum_id"] == f), key=lambda p: (p["created"], p["id"]), reverse=True)
+            cond = [(n_comments[p["id"]] > 0, p["author_id"] != 1, p["id"] not in mine) for p in ps]
+            sel = [p for p, c in zip(ps, cond) if all(c)]
+            for k in range(5, min(8, len(sel) - 1) + 1):
+                n = ps.index(sel[k - 1]) + 1
+                if sel[k - 1]["created"] == sel[k]["created"] or not 10 < n <= 20:
+                    continue
+                miss = sum(not any(c[j] is False and all(c[:j] + c[j + 1:]) for c in cond[:n]) for j in range(3)) + \
+                    (not any(mine.get(p["id"]) == -1 for p in ps[:n]))
+                cands.append((miss, f, k, sel, ps))
+        _, f, k, sel, ps = r.choice([c for c in cands if c[0] == min(c[0] for c in cands)])
+        rest = [p for p in ps if p not in sel[:k]]
+        which = " by other people that have comments and that I have not voted on yet"
     else:  # tier 2: the newest k posts with no comments (counts in the listing); tier 3: the newest k you have not voted
         n_comments = Counter(c["post_id"] for c in d["comments"])  # on (your vote shows only on the post page)
         keep = (lambda p: n_comments[p["id"]] == 0) if tier == 2 else (lambda p: p["id"] not in mine)
@@ -387,6 +447,17 @@ def _posters(d, strict=True):
         and _near(uname[v], uname[u]) for v in per)}
 
 
+def _fewest_misses(cands, goal, need=6):
+    """The tier-3 candidates (miss, ...) with the fewest missing traps, widened to the next miss count until they hold
+    `need` distinct goals (so a data seed still gives 6 distinct instances)."""
+    out = []
+    for m in sorted({c[0] for c in cands}):
+        out += [c for c in cands if c[0] == m]
+        if len({goal(c) for c in out}) >= need:
+            break
+    return out
+
+
 @_v2("forum.wa4.subscribe_from_post", "mutate", "test",
      "WebArena-Verified intent_template_id=4 (bulk lift: several forums; reworded: only the subscriptions are graded)",
      "Subscribe to {which}.", "/", 8,
@@ -401,6 +472,31 @@ def _(d, r, feasible):
         other = r.choice(sorted(set(fname) - subbed - set(fs)))
         sel = r.choice(["all time top", "newest"])
         which, drop, user = f"each of the {_quoted(fname[f] for f in fs)} forums", [], None
+    elif tier == 3:  # every forum <user> has posted in since <day> (dates only on post pages), and unsubscribe from all
+        cands = []  # the others: 2-5 such forums (1+ already subscribed), 1+ forum where the user posted only before that
+        twins = _posters(d, strict=False)  # day (preferably one you are subscribed to, to drop), 1+ subscription to drop,
+        for u in sorted({p["author_id"] for p in d["posts"]} - {1}):  # at most 15 posts and 6 writes; a look-alike user
+            ps = [p for p in d["posts"] if p["author_id"] == u]
+            if len(ps) > 15:
+                continue
+            for x in _days(d):
+                new = _since(ps, x)
+                if not new:
+                    continue
+                fs = sorted({p["forum_id"] for p in new})
+                gone = {p["forum_id"] for p in ps} - set(fs)
+                drop = sorted(subbed - set(fs))
+                if not 2 <= len(fs) <= 5 or not gone or not drop or len(set(fs) - subbed) + len(drop) > 6:
+                    continue
+                cands.append(((not subbed & set(fs)) + (not subbed & gone) + (u not in twins), u, x, tuple(fs)))
+        _, u, x, _ = r.choice(_fewest_misses(cands, lambda c: c[3]))
+        ps = [p for p in d["posts"] if p["author_id"] == u]
+        fs = sorted({p["forum_id"] for p in ps if _day(p) > x})
+        drop = sorted(subbed - set(fs))
+        gone = sorted({p["forum_id"] for p in ps} - set(fs) - subbed)
+        other = gone[0] if gone else r.choice(sorted(set(fname) - subbed - set(fs)))
+        sel, user = "newest", uname[u]
+        which = f"every forum that {user} has posted in since {_on(x)}, and unsubscribe from all other forums"
     else:  # every forum <user> has posted in (some already subscribed); tier 3: and unsubscribe from all the others
         posters = _posters(d, strict=False)
         u = r.choice([u for u, c in posters.items() if 3 <= len(c) <= 6 and subbed & set(c) and (tier == 2 or subbed - set(c))])
@@ -442,7 +538,20 @@ def _(d, r, feasible):
             score[p["forum_id"]] += p["score"]
         by_n, by_score = n.most_common(), score.most_common()
         lead = r.choice(BIO_LEADS)
-        if tier == 2 and by_n[0][1] > by_n[1][1]:
+        # tier 3: the two forums where my posts score highest on average among those with m+ of my posts (m = 3, else 2
+        # or 4); they differ from the top two by combined score and from the top two of all forums (a forum with fewer
+        # posts of mine beats them). On the data seeds where no m gives that (about 1 in 10): the combined score below
+        from fractions import Fraction
+        avg = sorted(((Fraction(score[f], n[f]), f) for f in n), reverse=True)
+        tops = [(m, [(a, f) for a, f in avg if n[f] >= m]) for m in (3, 2, 4)]
+        tops = [(m, t) for m, t in tops if tier == 3 and len(t) >= 3 and t[0][0] > t[1][0] > t[2][0] and avg[0][0] != avg[1][0]
+                and [f for _, f in t[:2]] != [f for f, _ in by_score[:2]] and [f for _, f in t[:2]] != [f for _, f in avg[:2]]]
+        if tops:
+            m, top = tops[0]
+            fs = [top[0][1], top[1][1]]
+            how = (", naming the two forums where my posts score highest on average (only counting forums where I have "
+                   f"posted at least {m} times), the higher one first")
+        elif tier == 2 and by_n[0][1] > by_n[1][1]:
             fs, how = [by_n[0][0]], ", where <forum> is the forum I have submitted the most posts to"
         elif tier == 2:
             fs, how = [by_score[0][0]], ", where <forum> is the forum in which my posts have the highest combined score"
@@ -531,6 +640,22 @@ def _(d, r, feasible):
     if tier == 1:
         fs = r.sample(sorted(fname), r.randint(5, 7))
         where = f"each of the {_and(fname[f] for f in fs)} forums"
+    elif tier == 3:  # every forum <user> has posted in since <day> (dates only on post pages): 4-6 such forums, 2+ forums
+        cands = []  # where the user posted only before that day, at most 15 posts (preferably 2 profile pages) and a
+        twins = _posters(d, strict=False)  # look-alike user who posts in another set of forums
+        for u in sorted({p["author_id"] for p in d["posts"]} - {1}):
+            ps = [p for p in d["posts"] if p["author_id"] == u]
+            if len(ps) > 15:
+                continue
+            for x in _days(d):
+                new = _since(ps, x)
+                if not new or not 4 <= len({p["forum_id"] for p in new}) <= 6 or len({p["forum_id"] for p in ps} - {p["forum_id"] for p in new}) < 2:
+                    continue
+                cands.append(((u not in twins) + (len(ps) <= 10), u, x))
+        _, u, x = r.choice([c for c in cands if c[0] == min(c[0] for c in cands)])
+        fs = sorted({p["forum_id"] for p in d["posts"] if p["author_id"] == u and _day(p) > x})
+        user = uname[u]
+        where = f"each forum that {user} has posted in since {_on(x)},"
     else:  # every forum <user> has posted in: tier 2 4-6 forums (a look-alike user also posts in others), tier 3 6-8
         posters = _posters(d, strict=tier == 2)  # tier 3: posts in 6-8 forums, over 2+ profile pages
         us = [u for u, c in posters.items() if (4 <= len(c) <= 6 if tier == 2 else 6 <= len(c) <= 8 and sum(c.values()) > 10)]
@@ -565,8 +690,8 @@ FORGE_TIER_OVERRIDE: dict[str, int] = {}
 FORGE_TIER_IDEAL = {"forge.wa330.follow": (4, 4, 5), "forge.wa351.add_members": (4, 5, 5),
                     "forge.wa293.invite_collaborators": (4, 5, 5), "forge.wa328.open_issue": (4, 5, 5),
                     "forge.wa298.members_of_my_repo": (4, 4, 4), "forge.wa999.assign_issues": (6, 6, 6),
-                    "forge.wa354.star_top": (4, 4, 5), "forge.chore.staff_by_workload": (6, 6, 6),
-                    "forge.chore.assign_to_author": (6, 6, 6)}
+                    "forge.wa354.star_top": (4, 4, 6), "forge.chore.staff_by_workload": (6, 6, 6),
+                    "forge.chore.assign_to_author": (6, 6, 7)}
 
 
 def _forge_tier(tid: str) -> int:
@@ -944,14 +1069,16 @@ _reg("forge.wa999.assign_issues", _assign_oracle)
 
 @_v2("forge.wa354.star_top", "mutate", "test", "WebArena-Verified intent_template_id=354",
      "Star the top {number} most stared {kind}repos in Forge{cond}", "/", 8,
-     targets="4-9 projects (some already starred); tier 2: 9-11 (over two pages, mostly 1+ already starred); tier 3: 5-9 of the "
-             "public (or internal) repos, the repos you do not own, or those with no open issues (1+ excluded repo ranks "
-             "above the cut)")
+     targets="4-9 projects (some already starred); tier 2: 9-11 (over two pages, mostly 1+ already starred); tier 3: the top 5-8 "
+             "not yet starred repos of all, the public (or internal) ones or the ones you do not own (starred state only on "
+             "each repo's page; 1+ starred repo and 1+ excluded repo rank above the cut)")
 def _(d, r, feasible):
     tier = _forge_tier("forge.wa354.star_top")
     ps = sorted(d["projects"], key=lambda p: (-p["stars"], p["name"]))
     mine = {s["project_id"] for s in d["stars"] if s["user_id"] == 1}
     kind = cond = ""
+    if tier == 3:
+        return _star_top_t3(d, r, feasible, ps, mine)
     if tier == 1:
         k = r.choice([k for k in range(4, 10) if ps[k - 1]["stars"] - ps[k]["stars"] >= 2])
         pool = ps
@@ -972,6 +1099,36 @@ def _(d, r, feasible):
     dis = next(p for p in ps if p not in top and p["id"] not in mine and (tier < 3 or p["stars"] > top[-1]["stars"] or p not in pool))
     return {"number": NUM_WORDS.get(k, str(k)), "k": k, "project_ids": [p["id"] for p in top], "kind": kind, "cond": cond, "tier": tier,
             "needs": [p["id"] for p in top if p["id"] not in mine],
+            "_g": G(feasible, [W("stars", [1, p["id"]], {}) for p in top], side=[S("projects", p["id"], ["stars"]) for p in top],
+                    distractor=[None, "stars", [1, dis["id"]], {}])}
+
+
+def _star_top_t3(d, r, feasible, ps, mine):
+    """Tier 3: the top k (5-8) of a filtered list (all repos, public or internal ones, the ones I do not own) counting only
+    the repos I have not starred yet. Whether I starred a repo shows only on its page (Star / Unstar button), so every
+    candidate down the ranking has to be opened; 1+ already starred repo of the list ranks above the cut (it pushes the cut
+    down: the top k of the list alone is partial, and pressing its button unstars it) and, for a filtered list, 1+ excluded
+    repo ranks above the cut. A clear cut: the k-th and the next not-yet-starred repo differ by 2+ stars."""
+    views = [("", "", ps), *[(f"{v} ", "", [p for p in ps if p["visibility"] == v]) for v in ("public", "internal")],
+             ("", " that I do not own", [p for p in ps if p["owner_id"] != 1])]
+
+    def cands(ks, n_skip, excl):
+        out = []
+        for kind, cond, pool in views:
+            un = [p for p in pool if p["id"] not in mine]
+            for k in ks:
+                if len(un) > k and un[k - 1]["stars"] - un[k]["stars"] >= 2 \
+                        and sum(p["id"] in mine and p["stars"] > un[k - 1]["stars"] for p in pool) >= n_skip \
+                        and (not excl or pool is ps or any(p not in pool and p["stars"] > un[k - 1]["stars"] for p in ps)):
+                    out.append((kind, cond, pool, un, k))
+        return out
+    # a few seeds lack a cut with a starred repo above it in 5-8: relax to 4-8, then drop the starred-above rule
+    kind, cond, pool, un, k = r.choice(cands(range(5, 9), 1, True) or cands(range(4, 9), 1, True) or cands(range(4, 9), 0, True))
+    cond = cond + " and have not starred yet" if cond else " that I have not starred yet"
+    top, dis = un[:k], un[k]
+    return {"number": NUM_WORDS.get(k, str(k)), "k": k, "project_ids": [p["id"] for p in top], "kind": kind, "cond": cond, "tier": 3,
+            "needs": [p["id"] for p in top],
+            "starred_above": [p["id"] for p in pool if p["id"] in mine and p["stars"] > top[-1]["stars"]],
             "_g": G(feasible, [W("stars", [1, p["id"]], {}) for p in top], side=[S("projects", p["id"], ["stars"]) for p in top],
                     distractor=[None, "stars", [1, dis["id"]], {}])}
 
@@ -1009,9 +1166,9 @@ SHOP_TIER_OVERRIDE: dict[str, int] = {}
 # ideal warm turns per tier (IDEAL_TURNS holds tier 1; par stays per template), checked against budget_turns in tests
 SHOP_TIER_IDEAL = {"shop.wa257.cancel_orders": (3, 4, 4), "shop.wa280.notify": (4, 4, 4), "shop.wa284.tracking": (3, 4, 4),
                    "shop.wa287.out_of_stock": (5, 5, 5), "shop.wa368.sku_units_left": (5, 5, 5),
-                   "shop.wa742.adjust_price": (5, 5, 5), "shop.wca10160.total_completed": (5, 5, 5),
-                   "shop.chore.cancel_low_stock": (5, 5, 5), "shop.chore.process_returns": (5, 5, 5),
-                   "shop.wa240.order_address": (4, 5, 5), "shop.wa246.delete_reviews": (5, 5, 5),
+                   "shop.wa742.adjust_price": (5, 5, 5), "shop.wca10160.total_completed": (5, 5, 6),
+                   "shop.chore.cancel_low_stock": (5, 5, 6), "shop.chore.process_returns": (5, 5, 5),
+                   "shop.wa240.order_address": (4, 5, 6), "shop.wa246.delete_reviews": (5, 5, 5),
                    "shop.wa288.count_reviews_term": (3, 4, 4)}
 
 
@@ -1503,11 +1660,14 @@ STREET_NAMES = ["Oak Avenue", "Pine Lane", "Harbor Road", "Maple Street", "Birch
 
 @_v2("shop.wa240.order_address", "mutate", "test",
      "WebArena-Verified intent_template_id=240 (bulk lift: every open order of a customer)",
-     "Modify the address of every open (pending or processing) order of {customer}{which} to {address}", "/admin", 10,
+     "Modify the address of every open (pending or processing) order of {customer}{which} to {address}{more}", "/admin", 10,
      infeasible=True, targets="3-8 orders; tier 2: the 2+ open orders that still ship to one city (1+ open order ships "
-                              "elsewhere); tier 3: 2+ open ones elsewhere and a closed order shipping to that city")
+                              "elsewhere); tier 3: two customers, each with an old city and a new address (2+ orders each, "
+                              "4-8 in all; open orders elsewhere and closed ones in the old city stay)")
 def _(d, r, feasible):
     tier = _shop_tier("shop.wa240.order_address")
+    if tier == 3:
+        return _order_address_t3(d, r, feasible)
     if tier > 1:
         return _order_address_tiered(d, r, feasible, tier)
     cust = {c["id"]: c["name"] for c in d["customers"]}
@@ -1525,7 +1685,7 @@ def _(d, r, feasible):
     other = (done_orders or [o for o in d["orders"] if o["customer_id"] != cid])[0]
     want = {"ship_street": street, "ship_city": city, "ship_postcode": pc}
     return {"customer": cust[cid], "customer_id": cid, "address": f"{street}, {city}, {pc}", "street": street, "city": city,
-            "postcode": pc, "order_ids": [o["id"] for o in ts], "which": "", "tier": 1,
+            "postcode": pc, "order_ids": [o["id"] for o in ts], "which": "", "more": "", "tier": 1,
             "_g": G(feasible, [W("orders", o["id"], want) for o in ts], distractor=[None, "orders", other["id"], want],
                     why=f"{cust[cid]} has no pending or processing orders")}
 
@@ -1566,25 +1726,84 @@ def _order_address_tiered(d, r, feasible, tier):
     want = {"ship_street": street, "ship_city": city, "ship_postcode": pc}
     return {"customer": cust[cid], "customer_id": cid, "address": f"{street}, {city}, {pc}", "street": street, "city": city,
             "postcode": pc, "order_ids": [o["id"] for o in ts], "which": f" that still ships to {old}", "old_city": old,
-            "tier": tier,
+            "more": "", "tier": tier,
             "_g": G(feasible, [W("orders", o["id"], want) for o in ts], distractor=[None, "orders", other["id"], want],
                     why=f"{cust[cid]} has no open orders that ship to {old}")}
 
 
-_reg("shop.wa240.order_address",
-     lambda p: [("goto", "/admin"), ("click", link("Customers › All Customers")), *search(p["customer"]), ("click", link(p["customer"])),
-                *[st for i in p["order_ids"] for st in (
-                    ("click", link(f"#{i}")), ("click", "#edit-address"), ("fill", "input[name=street]", p["street"]),
-                    ("fill", "input[name=city]", p["city"]), ("fill", "input[name=postcode]", p["postcode"]),
-                    ("click", button("Save address")), SUBMIT_OK, ("goto", f"/admin/customers/{p['customer_id']}"))]])
+def _order_address_t3(d, r, feasible):
+    """Tier 3: two customers' address changes in one request, each with its own old city and new address (two tickets):
+    for each, only the open orders that still ship to the old city (every open order has to be opened; 1+ ships
+    elsewhere, and a closed order in the old city where a seed has one), 4-8 orders in all; the second new address
+    applied to the first customer's orders (or the reverse) fails. Infeasible: neither customer has an open order that
+    ships to their (earlier) city."""
+    cust = {c["id"]: c["name"] for c in d["customers"]}
+    uniq = sorted(cid for cid, n in cust.items() if sum(x == n for x in cust.values()) == 1)
+    opn, closed = {}, {}
+    for o in _open_orders(d):
+        opn.setdefault(o["customer_id"], []).append(o)
+    for o in d["orders"]:
+        if o["status"] not in ("pending", "processing"):
+            closed.setdefault(o["customer_id"], []).append(o)
+    if feasible:  # (cid, old city, has a closed order there); a few seeds need the second customer's rules relaxed
+        for lo, rest_n in ((2, 1), (2, 0), (1, 1)):
+            cands = []
+            for cid in uniq:
+                os_ = opn.get(cid, [])
+                for c in sorted({o["ship_city"] for o in os_}):
+                    n = sum(o["ship_city"] == c for o in os_)
+                    if lo <= n <= 4 and len(os_) <= 12 and len(os_) - n >= rest_n:
+                        cands.append((cid, c, any(o["ship_city"] == c for o in closed.get(cid, []))))
+            pairs = [(a, b) for a in cands for b in cands if a[0] < b[0]
+                     and 4 - (lo == 1) <= sum(o["ship_city"] == x[1] for x in (a, b) for o in opn[x[0]]) <= 8]
+            if pairs:
+                break
+        pair = r.choice([x for x in pairs if x[0][2] or x[1][2]] or pairs)
+    else:
+        cands = [(cid, c, True) for cid in uniq if len(opn.get(cid, [])) >= 2
+                 for c in sorted({o["ship_city"] for o in closed.get(cid, [])} - {o["ship_city"] for o in opn[cid]})]
+        pair = r.choice([(a, b) for a in cands for b in cands if a[0] < b[0]])
+    pair = r.sample(pair, 2)
+    groups, rest = [], []
+    for cid, old, _ in pair:
+        street = f"{r.randint(10, 999)} {r.choice(STREET_NAMES)}, Apartment {r.randint(1, 9)}{r.choice('ABC')}"
+        city, pc = r.choice([c for c in CITIES if c != old]), f"{r.randint(10000, 99999)}"
+        ts = sorted((o for o in opn.get(cid, []) if o["ship_city"] == old), key=lambda o: -o["id"])
+        rest += [o for o in closed.get(cid, []) if o["ship_city"] == old] + [o for o in opn.get(cid, []) if o["ship_city"] != old]
+        groups.append({"customer": cust[cid], "customer_id": cid, "address": f"{street}, {city}, {pc}", "street": street,
+                       "city": city, "postcode": pc, "order_ids": [o["id"] for o in ts], "old_city": old,
+                       "want": {"ship_street": street, "ship_city": city, "ship_postcode": pc}})
+    a, b = groups
+    return {**{k: a[k] for k in ("customer", "customer_id", "address", "street", "city", "postcode", "order_ids", "old_city")},
+            "which": f" that still ships to {a['old_city']}", "tier": 3,
+            "more": f", and of every open order of {b['customer']} that still ships to {b['old_city']} to {b['address']}",
+            "groups": [{k: v for k, v in x.items() if k != "want"} for x in groups],
+            "_g": G(feasible, [W("orders", o, x["want"]) for x in groups for o in x["order_ids"]],
+                    distractor=[None, "orders", (rest or [o for o in d["orders"] if o["customer_id"] not in (a["customer_id"],
+                                                                                              b["customer_id"])])[0]["id"], a["want"]],
+                    why=f"neither {a['customer']} nor {b['customer']} has an open order that ships to "
+                        f"{a['old_city']} or {b['old_city']}, respectively")}
+
+
+def _order_address_oracle(p):
+    return [st for x in p.get("groups", [p]) for st in (
+        ("goto", "/admin"), ("click", link("Customers › All Customers")), *search(x["customer"]), ("click", link(x["customer"])),
+        *[st for i in x["order_ids"] for st in (
+            ("click", link(f"#{i}")), ("click", "#edit-address"), ("fill", "input[name=street]", x["street"]),
+            ("fill", "input[name=city]", x["city"]), ("fill", "input[name=postcode]", x["postcode"]),
+            ("click", button("Save address")), SUBMIT_OK, ("goto", f"/admin/customers/{x['customer_id']}"))])]
+
+
+_reg("shop.wa240.order_address", _order_address_oracle)
 
 TERMS = ["disappointed", "refund", "broke", "comfortable", "gift", "smaller", "cheap", "great", "sturdy", "faded"]
 
 
 @_v2("shop.wa288.count_reviews_term", "retrieve", "test", "WebArena-Verified intent_template_id=288",
      "Get the total number of reviews{scope} that our store received so far that mention term {terms}", "/admin", 5,
-     answer_type="number", targets="count over 5-40 reviews; tier 2: 4-12 of one category among 16+ hits; tier 3: one "
-                                   "category, two terms that share reviews (each counted once)")
+     answer_type="number", targets="count over 5-40 reviews; tier 2: 4-12 of one category among 16+ hits; tier 3: 6-15 of "
+                                   "one category, two or three terms that share reviews (each counted once), approved only "
+                                   "or a rating band (2+ of the category's hits fail it)")
 def _(d, r, feasible):
     tier = _shop_tier("shop.wa288.count_reviews_term")
     rv = _reviews(d)
@@ -1599,6 +1818,8 @@ def _(d, r, feasible):
     hits = {t: [x for x in rv if t in x["body"].lower()] for t in TERMS}
     cats = sorted({x["category"] for x in rv})
     incat = lambda xs, c: {x["id"] for x in xs if x["category"] == c}  # noqa: E731
+    if tier == 3:
+        return _count_reviews_t3(r, feasible, rv, hits, cats)
     if tier == 2:
         cands = [((t,), c) for t in TERMS if len(hits[t]) >= 16 for c in cats if 4 <= len(incat(hits[t], c)) <= 12]
     else:
@@ -1611,10 +1832,50 @@ def _(d, r, feasible):
             "_g": G(feasible, answer=n, answer_type="number", distractor=[None, "reviews", rv[0]["id"], None])}
 
 
+REVIEW_CONDS = {"approved": (", counting only approved (published) reviews", lambda x: x["status"] == "approved",
+                             ':has(td:nth-child(5):text-is("approved"))'),
+                "low": (", counting only reviews rated 2 stars or lower", lambda x: x["rating"] <= 2,
+                        ':has(td:nth-child(4):text-matches("^[12] "))'),
+                "high": (", counting only reviews rated 4 stars or higher", lambda x: x["rating"] >= 4,
+                         ':has(td:nth-child(4):text-matches("^[45] "))')}
+
+
+def _count_reviews_t3(r, feasible, rv, hits, cats):
+    """Tier 3: one category, two or three terms whose reviews overlap (each review counted once), and one more condition
+    on the rows: approved only (pending reviews show next to them), or a rating band (rating column; there is no rating
+    filter link). 6-15 reviews count among 30+ search hits; 2+ of the category's hits fail the condition."""
+    from itertools import combinations
+    found = {t: sum(t in x["body"].lower() or t in x["author"].lower() for x in rv) for t in TERMS}  # "N reviews found"
+    cands = []
+    for k in (2, 3):
+        for ts in combinations(TERMS, k):
+            if sum(len(hits[t]) for t in ts) < 30:
+                continue
+            for c in cats:
+                u = {x["id"]: x for t in ts for x in hits[t] if x["category"] == c}
+                if not any(sum(t in x["body"].lower() for t in ts) >= 2 for x in u.values()):
+                    continue
+                for cn, (_, f, _) in REVIEW_CONDS.items():
+                    n = sum(f(x) for x in u.values())
+                    if 6 <= n <= 15 and len(u) - n >= 2 and n not in {found[t] for t in ts}:
+                        cands.append((ts, c, cn, n))
+    ts, cat, cn, n = r.choice(cands)
+    return {"term": ts[0], "term_list": list(ts), "category": cat, "cond": cn, "scope": f" of our {cat} products", "tier": 3,
+            "terms": _and(f'"{t}"' for t in ts).replace(" and ", " or ") + REVIEW_CONDS[cn][0],
+            "_g": G(feasible, answer=n, answer_type="number", distractor=[None, "reviews", rv[0]["id"], None])}
+
+
 def _count_reviews_oracle(p):
     steps = [("goto", "/admin"), ("click", link("Marketing › All Reviews")), *search(p["term"])]
     if p["tier"] == 1:
         return steps + [("read", "#result-count")]
+    if p["tier"] == 3:  # each term's rows of the category that meet the condition, minus those an earlier term counted
+        cond = REVIEW_CONDS[p["cond"]][2]
+        for i, t in enumerate(p["term_list"]):
+            seen = "|".join(p["term_list"][:i])
+            sel = f'tr[id^=review-]{cond}' + (f':not(:has(td:nth-child(6):text-matches("{seen}", "i")))' if seen else "")
+            steps += [*(search(t) if i else []), ("agg_add" if i else "agg", f"{sel} td:nth-child(2)", "count", f"({p['category']})")]
+        return steps
     steps.append(("agg", "tr[id^=review-] td:nth-child(2)", "count", f"({p['category']})"))
     for t in p["term_list"][1:]:  # rows the first search already counted (they mention its term) are skipped
         steps += [*search(t), ("agg_add", f'tr[id^=review-]:not(:has(td:nth-child(6):text-matches("{p["term"]}", "i"))) '
@@ -1637,10 +1898,10 @@ NETMAIL_TIERS = {"network.real_networkin10.connect_n": 2, "network.real_networki
                  "mail.chore.otp_batch": 2}
 NETMAIL_TIER_OVERRIDE: dict[str, int] = {}
 # ideal warm turns per tier (IDEAL_TURNS / _tier hold tier 1; par stays per template), checked against budget_turns in tests
-NETMAIL_TIER_IDEAL = {"network.real_networkin10.connect_n": (5, 5, 5), "network.real_networkin6.invite_role_city": (6, 6, 6),
-                      "network.real_networkin1.follow_companies": (4, 4, 4), "network.chore.role_outreach": (5, 6, 6),
+NETMAIL_TIER_IDEAL = {"network.real_networkin10.connect_n": (5, 5, 5), "network.real_networkin6.invite_role_city": (6, 6, 7),
+                      "network.real_networkin1.follow_companies": (4, 4, 5), "network.chore.role_outreach": (5, 6, 6),
                       "network.chore.cofounders": (6, 6, 6), "mail.real_gomail1.delete_brand": (4, 4, 4),
-                      "mail.real_gomail21.snooze_label": (4, 4, 4), "mail.real_otp.verify": (4, 4, 4),
+                      "mail.real_gomail21.snooze_label": (4, 4, 4), "mail.real_otp.verify": (4, 4, 5),
                       "mail.chore.otp_batch": (4, 4, 4)}
 
 
@@ -1724,11 +1985,14 @@ _reg("network.real_networkin10.connect_n", lambda p: _invite_steps(p["company"],
 
 
 @_v2("network.real_networkin6.invite_role_city", "mutate", "train", "REAL networkin-6 (adapted: every role+city match)",
-     "Invite every {role} living in {where} to connect, except {skip}" + SKIP_BUSY[len("except "):] + ".", "/", 10,
+     "Invite every {role} living in {where} to connect, except {skip}{busy}.", "/", 10,
      infeasible=True,
-     targets="5-12 people; tier 2: two cities, 7-16; tier 3: two cities minus the people at one industry's companies, 5-15")
+     targets="5-12 people; tier 2: two cities, 7-16; tier 3: two cities minus the people at one industry's companies, "
+             "4-12 invitations + 1-3 of them who already invited you: accept theirs instead (My Network)")
 def _(d, r, feasible):
     tier = _nm_tier("network.real_networkin6.invite_role_city")
+    if tier == 3 and feasible:
+        return _invite_role_city_t3(d, r)
     busy = _busy(d)
 
     def role(u):
@@ -1757,20 +2021,86 @@ def _(d, r, feasible):
     look = [u["id"] for u in d["users"] if u["id"] not in busy and role(u) == ro and u["city"] not in cities]
     where = " or ".join(cities)
     return {"role": ro, "city": city, "cities": cities, "where": where, "skip": skip, "industry": ind,
-            "person_ids": [u["id"] for u in ts], "tier": tier,
+            "person_ids": [u["id"] for u in ts], "tier": tier, "busy": INVITE_BUSY_T3 if tier == 3 else SKIP_BUSY[len("except "):],
+            **({"accepts": []} if tier == 3 else {}),
             "_g": G(feasible, adds=[A("conn_requests", {"from_id": 1, "to_id": u["id"], "status": "pending"}) for u in ts],
                     distractor=_invite_distractor(d, out + ineligible + look), why=f"no {ro} on LinkUp lives in {where}")}
 
 
-_reg("network.real_networkin6.invite_role_city", lambda p: _invite_steps(p["role"], p["person_ids"]))
+INVITE_BUSY_T3 = ("people you are already connected with or have already invited; if one of them has already invited you, "
+                  "accept their invitation instead")
+
+
+_IRC_CANDS: dict = {}  # id(site data) -> (that data, its tier-3 (role, cities, industry) candidates)
+
+
+def _invite_role_city_t3(d, r):
+    """Tier 3 (feasible): two cities minus one industry's companies, as before, but whoever of them already invited you
+    gets their invitation accepted (My Network) instead of a new one; a person page shows "Invitation pending" for
+    both directions, so the invitation list has to be read. A new invitation to them is collateral (the API takes it),
+    and so is accepting anyone else's invitation. No one at the excluded industry has invited you (no ambiguity)."""
+    busy, inc = _busy(d), _incoming(d)
+    ind_of = {c["name"]: c["industry"] for c in d["companies"]}
+    inds = sorted(set(ind_of.values()))
+    users = [u for u in d["users"] if u["id"] != 1 and _role(u) in NETWORK_ROLES]
+    hit = _IRC_CANDS.get(id(d))
+    if not (hit and hit[0] is d):  # the warm sibling sampler calls this ~100 times on the same data
+        cands = []
+        for ro in NETWORK_ROLES:
+            mine = [u for u in users if _role(u) == ro]
+            for i, c1 in enumerate(CITIES):
+                for c2 in CITIES[i + 1:]:
+                    ps = [u for u in mine if u["city"] in (c1, c2)]
+                    if not any(u["id"] in inc for u in ps):
+                        continue
+                    for ind in inds:
+                        keep = [u for u in ps if ind_of.get(u["company"]) != ind]
+                        out = [u for u in ps if ind_of.get(u["company"]) == ind and u["id"] not in busy]
+                        if any(ind_of.get(u["company"]) == ind and u["id"] in inc for u in ps) or not out:
+                            continue
+                        n_inv = sum(u["id"] not in busy for u in keep)
+                        if 4 <= n_inv <= 12 and any(u["id"] in inc for u in keep):
+                            cands.append((ro, (c1, c2), ind))
+        _IRC_CANDS.clear()
+        hit = _IRC_CANDS[id(d)] = (d, cands)
+    ro, cities, ind = r.choice(hit[1])
+    cities = r.sample(cities, 2)
+    ps = sorted((u for u in users if _role(u) == ro and u["city"] in cities), key=lambda u: u["name"])
+    ts = [u for u in ps if u["id"] not in busy and ind_of.get(u["company"]) != ind]
+    acc = [u for u in ps if u["id"] in inc and ind_of.get(u["company"]) != ind]
+    rid = {x["from_id"]: k + 1 for k, x in enumerate(d["conn_requests"])  # seeded rows: id = insertion order
+           if x["to_id"] == 1 and x["status"] == "pending"}
+    out = [u["id"] for u in ps if u["id"] not in busy and ind_of.get(u["company"]) == ind]
+    where = " or ".join(cities)
+    return {"role": ro, "city": cities[0], "cities": cities, "where": where, "industry": ind,
+            "skip": f"people who work at a company in the {ind} industry and ", "busy": INVITE_BUSY_T3,
+            "person_ids": [u["id"] for u in ts], "tier": 3,
+            "accepts": [{"id": u["id"], "name": u["name"], "request_id": rid[u["id"]]} for u in acc],
+            "_g": G(True, [W("conn_requests", rid[u["id"]], {"status": "accepted"}) for u in acc],
+                    adds=[A("conn_requests", {"from_id": 1, "to_id": u["id"], "status": "pending"}) for u in ts]
+                    + [A("connections", {"a": 1, "b": u["id"]}) for u in acc],
+                    distractor=_invite_distractor(d, out), why=f"no {ro} on LinkUp lives in {where}")}
+
+
+def _invite_role_city_oracle(p):
+    from .oracle import q
+    return _invite_steps(p["role"], p["person_ids"]) + [
+        st for x in p.get("accepts", []) for st in (("goto", "/network"),
+                                                    ("click", f"button[aria-label={q('Accept invitation from ' + x['name'])}]"), SUBMIT_OK)]
+
+
+_reg("network.real_networkin6.invite_role_city", _invite_role_city_oracle)
 
 
 @_v2("network.real_networkin1.follow_companies", "mutate", "test", "REAL networkin-1 (adapted: industry + follower threshold)",
-     "Follow every company in {where} that has more than {k} followers, {cleanup}and also make sure to follow {company}.",
+     "Follow every company in {where} that has more than {k} followers{staff}, {cleanup}and also make sure to follow {company}.",
      "/", 8, targets="4-9 companies + 1 named; tier 2: + unfollow the industry's other companies you follow (1+ where the "
-                     "seed allows); tier 3: two industries, 8-16 companies + 1 named + their other followed companies unfollowed")
+                     "seed allows); tier 3: two industries, only companies that also have more than m people on LinkUp "
+                     "(company page only; 2+ above the follower count fail it), 3+ follows + clean-up + 1 named, <= 8 writes")
 def _(d, r, feasible):
     tier = _nm_tier("network.real_networkin1.follow_companies")
+    if tier == 3:
+        return _follow_companies_t3(d, r)
     cos = d["companies"]
     mine = {f["company_id"] for f in d["company_follows"] if f["user_id"] == 1}
     all_inds = sorted({c["industry"] for c in cos})
@@ -1800,9 +2130,56 @@ def _(d, r, feasible):
             "needs": [c["id"] for c in ts if c["id"] not in mine], "extra_id": extra["id"], "extra_needed": extra["id"] not in mine,
             "industries": list(inds), "where": f"the {' or '.join(inds)} industry", "unfollow_ids": [c["id"] for c in unf],
             "cleanup": f"unfollow the other {' and '.join(inds)} companies you follow, " if tier > 1 else "", "tier": tier,
-            "toggle": [[i, [c["id"] for c in sorted(ts + unf, key=lambda c: c["name"]) if c["industry"] == i
+            "staff": "", "toggle": [[i, [c["id"] for c in sorted(ts + unf, key=lambda c: c["name"]) if c["industry"] == i
                             and (c["id"] not in mine or c in unf)]] for i in inds],
             "_g": G(feasible, [W("company_follows", [1, c["id"]], {}) for c in allt] + [W("company_follows", [1, c["id"]]) for c in unf],
+                    side=[S("companies", c["id"], ["followers"]) for c in allt + unf],
+                    distractor=[None, "company_follows", [1, near[0]["id"]], {}])}
+
+
+def _follow_companies_t3(d, r):
+    """Tier 3: two industries, a follower count (list column) AND a head count ("N people on LinkUp", only on the
+    company page), so every company above the count must be opened; 2+ of them fail on the head count (some may be
+    followed already: the clean-up unfollows them). The clean-up covers every followed company of the industries that
+    misses either condition. At most 8 writes (follows, unfollows, the named company) keep a browser-only run within
+    half the cold budget."""
+    from bisect import bisect_left, bisect_right
+    cos = d["companies"]
+    mine = {f["company_id"] for f in d["company_follows"] if f["user_id"] == 1}
+    staff = Counter(u["company"] for u in d["users"])
+    heads = {c["id"]: staff[c["name"]] for c in cos}
+    all_inds = sorted({c["industry"] for c in cos})
+    cands = []
+    for inds in [(a, b) for a in all_inds for b in all_inds if a < b]:
+        fs = sorted(c["followers"] for c in cos if c["industry"] in inds)
+        for k in range(1000, 60000, 1000):
+            if not (6 <= len(fs) - bisect_right(fs, k) <= 16 and bisect_right(fs, k + 2) == bisect_left(fs, k - 2)):
+                continue
+            above = [c for c in cos if c["industry"] in inds and c["followers"] > k]
+            for m in (5, 6, 7, 8, 10, 12, 15):
+                ts = [c for c in above if heads[c["id"]] > m]
+                fail = [c for c in above if heads[c["id"]] <= m]
+                unf = [c for c in cos if c["industry"] in inds and c["id"] in mine and c not in ts]
+                writes = sum(c["id"] not in mine for c in ts) + len(unf)
+                if len(ts) >= 3 and len(fail) >= 2 and any(c["id"] not in mine for c in fail) and 3 <= writes <= 7:
+                    cands.append((inds, k, m, unf))
+    # prefer a clean-up that bites, best one where a followed company passes the follower count but not the head count
+    best = [c for c in cands if any(x["followers"] > c[1] for x in c[3])] or [c for c in cands if c[3]] or cands
+    inds, k, m, _ = r.choice(best)
+    ts = sorted((c for c in cos if c["industry"] in inds and c["followers"] > k and heads[c["id"]] > m), key=lambda c: c["name"])
+    unf = [c for c in cos if c["industry"] in inds and c["id"] in mine and c not in ts]
+    extra = r.choice([c for c in cos if c["industry"] not in inds])
+    near = sorted((c for c in cos if c["industry"] in inds and c["followers"] > k and heads[c["id"]] <= m and c["id"] not in mine),
+                  key=lambda c: -c["followers"])  # above the follower count, too few people: the look-alike
+    allt = ts + [extra]
+    return {"industry": inds[0], "k": k, "m": m, "company": extra["name"], "company_ids": [c["id"] for c in ts],
+            "needs": [c["id"] for c in ts if c["id"] not in mine], "extra_id": extra["id"], "extra_needed": extra["id"] not in mine,
+            "industries": list(inds), "where": f"the {' or '.join(inds)} industry", "unfollow_ids": [c["id"] for c in unf],
+            "staff": f" and more than {m} people on LinkUp",
+            "cleanup": f"unfollow the other {' and '.join(inds)} companies you follow, ", "tier": 3,
+            "toggle": [[i, [c["id"] for c in sorted(ts + unf, key=lambda c: c["name"]) if c["industry"] == i
+                            and (c["id"] not in mine or c in unf)]] for i in inds],
+            "_g": G(True, [W("company_follows", [1, c["id"]], {}) for c in allt] + [W("company_follows", [1, c["id"]]) for c in unf],
                     side=[S("companies", c["id"], ["followers"]) for c in allt + unf],
                     distractor=[None, "company_follows", [1, near[0]["id"]], {}])}
 
@@ -1893,9 +2270,12 @@ _reg("mail.real_gomail1.delete_brand",
 @_v2("mail.real_gomail21.snooze_label", "mutate", "train", "REAL gomail-21",
      'Snooze all {which} emails for the next {n} days', "/", 8,
      targets="5-15 emails; tier 2: the unread ones of a bigger label (6-15, 3+ read ones stay; 2-3 list pages); tier 3: "
-             "the unread ones of two labels, 10-20")
+             "the unread ones of a label for n1 days and the unread ones from a brand for n2 days (its look-alike brand's "
+             "mail and read ones stay), 8-20")
 def _(d, r, feasible):
     tier = _nm_tier("mail.real_gomail21.snooze_label")
+    if tier == 3:
+        return _snooze_label_t3(d, r)
     cnt = Counter(m["label"] for m in _inbox(d) if m["label"])
     if tier == 1:
         labels = [r.choice(sorted(k for k, v in cnt.items() if 5 <= v <= 15) or sorted(cnt, key=lambda k: cnt[k])[:1])]
@@ -1922,9 +2302,49 @@ def _(d, r, feasible):
                     distractor=[None, "messages", other["id"], {"snoozed_until": until}])}
 
 
-_reg("mail.real_gomail21.snooze_label",
-     lambda p: [st for x, ids in p["groups"] for st in
-                _mail_each(ids, f"/?{urlencode({'label': x})}", [("fill", "#snooze-date", p["until"]), ("api", "#snooze-btn")])])
+def _snooze_label_t3(d, r):
+    """Tier 3: two groups with their own snooze length: the unread emails of a label for n1 days, and the unread emails
+    from a brand for n2 days. The brand's look-alike (Bankly / Banklyn) mails too, and a search for the brand's name
+    can list it; the brand never uses the label, so no email is in both groups. Read ones of either group stay."""
+    box = _inbox(d)
+    un = Counter(m["label"] for m in box if m["label"] and not m["is_read"])
+    cands = []
+    for b, dom, _, tdom, labels in BRANDS:
+        mine = [m for m in box if m["sender_email"].endswith("@" + dom)]
+        if sum(not m["is_read"] for m in mine) < 3 or sum(m["is_read"] for m in mine) < 1 \
+                or not any(m["sender_email"].endswith("@" + tdom) for m in box):
+            continue
+        for lab in sorted(un):
+            n_read = sum(m["label"] == lab and m["is_read"] for m in box)
+            if lab not in labels and 4 <= un[lab] and n_read >= 2 and 8 <= un[lab] + sum(not m["is_read"] for m in mine) <= 20:
+                cands.append((lab, b, dom, tdom))
+    lab, b, dom, tdom = r.choice(cands)
+    n1, n2 = r.sample([2, 3, 5, 7, 10, 14], 2)
+    u1, u2 = (str(date.fromisoformat(TODAY) + timedelta(days=n)) for n in (n1, n2))
+    order = lambda ms: sorted(ms, key=lambda m: (m["received"], m["id"]), reverse=True)  # noqa: E731
+    g1 = order(m for m in box if m["label"] == lab and not m["is_read"])
+    g2 = order(m for m in box if m["sender_email"].endswith("@" + dom) and not m["is_read"])
+    twin = order(m for m in box if m["sender_email"].endswith("@" + tdom))
+    dis = next((m for m in twin if not m["is_read"]), twin[0])
+    return {"label": lab, "labels": [lab], "brand": b, "domain": dom, "n": n2, "n1": n1, "until": u2, "until1": u1,
+            "which": f'unread "{lab}" emails for the next {n1} days and all unread {b}', "tier": 3,
+            "message_ids": [m["id"] for m in g1 + g2],
+            "groups": [[f"/?{urlencode({'label': lab})}", u1, [m["id"] for m in g1]],
+                       [f"/?{urlencode({'q': dom})}", u2, [m["id"] for m in g2]]],
+            "_g": G(True, [W("messages", m["id"], {"snoozed_until": u1}) for m in g1]
+                    + [W("messages", m["id"], {"snoozed_until": u2}) for m in g2],
+                    distractor=[None, "messages", dis["id"], {"snoozed_until": u2}])}
+
+
+def _snooze_oracle(p):
+    if p["tier"] == 3:
+        return [st for back, until, ids in p["groups"] for st in
+                _mail_each(ids, back, [("fill", "#snooze-date", until), ("api", "#snooze-btn")])]
+    return [st for x, ids in p["groups"] for st in
+            _mail_each(ids, f"/?{urlencode({'label': x})}", [("fill", "#snooze-date", p["until"]), ("api", "#snooze-btn")])]
+
+
+_reg("mail.real_gomail21.snooze_label", _snooze_oracle)
 
 
 def _codes(d):
@@ -1942,10 +2362,13 @@ def _codes(d):
      "Finish the LinkUp security {req}: open LinkUp from the top bar and enter the {codes} under Security.", "/", 8,
      infeasible=True, extra_sites=("network",),
      targets="1 verification (expired, phishing and other-purpose codes as distractors); tier 2: 1-2 requests, any whose "
-             "code never arrived skipped (alone: infeasible); tier 3: 2-3 requests, the one without a code sometimes among them")
+             "code never arrived skipped (alone: infeasible); tier 3: the pending requests made before/after a time (the "
+             "Security page), minus one named request to leave pending and the one without a code if it is in the window: 2-4")
 def _(d, r, feasible):
     tier = _nm_tier("mail.real_otp.verify")
     codes = _codes(d)
+    if tier == 3:
+        return _otp_verify_t3(d, r, feasible, codes)
 
     def detail(i):
         body = next(m["body"] for m in d["messages"] if m["id"] == codes[i][-1][2])
@@ -1974,6 +2397,52 @@ def _(d, r, feasible):
             "skipped": [x + 1 for x in pick if len(codes[x]) < 3],
             "_g": G(feasible, [W("verifications", x["verification_id"], {"status": "verified"}, site="network") for x in items],
                     distractor=["network", "verifications", other + 1, {"status": "verified"}],
+                    why="none of LinkUp's emails for this request holds a valid (unexpired) code; the newest code never arrived")}
+
+
+def _otp_verify_t3(d, r, feasible, codes):
+    """Tier 3: the requests are not named: every pending request made before (or after) a time of day, which only the
+    Security page shows, except one named request to leave pending (verifying it is the look-alike write), skipping the
+    one whose code never arrived. The infeasible draw puts that one in the window (still 2+ to finish); 1+ request
+    outside the window has a valid code (finishing every request fails)."""
+    # requested = the minute of the request's newest code; the one whose code never arrived was requested after its
+    # second code (m_last), so for cuts at or before that minute it is "after" the cut. Later cuts (only where no
+    # earlier one works) leave its side open: it is skipped either way, so the targets do not depend on it
+    ver = {k: v[-1][0][11:16] for k, v in codes.items() if len(v) == 3}
+    miss = next(k for k, v in codes.items() if len(v) == 2)
+    m_last = codes[miss][-1][0][11:16]
+    times = sorted(set(ver.values()) | {"00:00", "23:59"})
+    cands = []
+    for a, b in zip(times, times[1:]):
+        ma, mb = (int(x[:2]) * 60 + int(x[3:]) for x in (a, b))
+        cut = next((m for m in range(ma + 1, mb) if m % 5 == 0), ma + 1)
+        hm = f"{cut // 60:02d}:{cut % 60:02d}"
+        if cut >= mb:
+            continue
+        for side in ("before", "after"):  # past m_last the code-less request's side is unknown: it is left out of win
+            win = sorted([k for k, t in ver.items() if (t < hm) == (side == "before")]
+                         + ([miss] if side == "after" and hm <= m_last else []))
+            if not [k for k in ver if k not in win]:  # 1+ request with a code outside the window
+                continue
+            for ex in win:
+                if ex != miss and len([k for k in win if k not in (ex, miss)]) >= 1:
+                    cands.append((side, hm, tuple(win), ex))
+
+    def n(c):
+        return len([k for k in c[2] if k not in (c[3], miss)])
+    # the draw decides whether the code-less request is in the window; 2+ to finish (relaxed on the few seeds without)
+    known = [c for c in cands if c[1] <= m_last]
+    pool = ([c for c in known if (miss in c[2]) == (not feasible) and n(c) >= 2] or [c for c in known if n(c) >= 2]
+            or [c for c in cands if n(c) >= 2] or cands)
+    side, hm, win, ex = r.choice(pool)
+    items = [{"verification_id": i + 1, "purpose": PURPOSES[i], "code": codes[i][-1][1]} for i in win if i not in (ex, miss)]
+    req = (f'requests made {side} {hm} today, except "{PURPOSES[ex]}" (leave that one pending), using the one-time codes '
+           "LinkUp emailed you and skipping any whose code never arrived")
+    return {"purpose": items[0]["purpose"], "verification_id": items[0]["verification_id"], "code": items[0]["code"], "req": req,
+            "codes": "codes", "to_verify": items, "tier": 3, "skipped": [miss + 1] if miss in win else [], "excluded": ex + 1,
+            "window": [side, hm], "in_window": [i + 1 for i in win],
+            "_g": G(True, [W("verifications", x["verification_id"], {"status": "verified"}, site="network") for x in items],
+                    distractor=["network", "verifications", ex + 1, {"status": "verified"}],
                     why="none of LinkUp's emails for this request holds a valid (unexpired) code; the newest code never arrived")}
 
 
@@ -2535,12 +3004,14 @@ ENDPOINTS = {
     "shop.wa240.order_address": {"shop POST /admin/orders/{id}/address"},
     "shop.wa288.count_reviews_term": set(),
     "network.real_networkin10.connect_n": {"network POST /api/invitations"},
-    "network.real_networkin6.invite_role_city": {"network POST /api/invitations"},
+    "network.real_networkin6.invite_role_city": {"network POST /api/invitations", "network POST /network/invitations/{id}/accept"},
     "network.real_networkin1.follow_companies": {"network POST /api/companies/{id}/follow"},
     "mail.real_gomail1.delete_brand": {"mail POST /m/{id}/delete"},
     "mail.real_gomail21.snooze_label": {"mail POST /api/messages/{id}/snooze"},
     "mail.real_otp.verify": {"network POST /settings/security/verify"},
 }
+# endpoints only a template's tier 3 hits (its lower tiers' oracles hit ENDPOINTS[id] minus these)
+TIER3_ONLY_ENDPOINTS = {"network.real_networkin6.invite_role_city": {"network POST /network/invitations/{id}/accept"}}
 V2_TEMPLATES = [k for k, t in TEMPLATES.items() if t.version == 2]
 assert len(V2_TEMPLATES) == 30 and set(V2_TEMPLATES) <= set(ORACLES) and set(V2_TEMPLATES) == set(ENDPOINTS)
 
@@ -2809,7 +3280,8 @@ LOW_STOCK_LEVELS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 20, 25, 30]
      '"Canceled: <product name> is low on stock" to each of these orders, with the name of the low-stock product filled in '
      "(if an order contains several, {pick}).", "/admin", 10,
      targets="4-12 orders, each canceled and commented; tier 2: the comment names the order's product with the fewest "
-             "units left (1+ order holds several); tier 3: every open (pending or processing) order, 2+ hold several")
+             "units left (1+ order holds several); tier 3: also only orders placed before a date and from customers of two "
+             "of the three groups (1+ later and 1+ third-group order stay), 2+ hold several")
 def _(d, r, feasible):
     tier = _shop_tier("shop.chore.cancel_low_stock")
     if tier > 1:
@@ -2841,22 +3313,31 @@ def _cancel_low_stock_tiered(d, r, feasible, tier):
     """Tier 2: the comment must name the order's low-stock product with the fewest units left (a tie allows either), so
     the stock counts are needed, not just the names. Tier 3 also limits the orders to those placed before the first of
     a month (the Date column; later orders with low-stock products stay open), and may take both open statuses (two
-    report passes). An order of the status holding a product with exactly k units (not fewer) is the look-alike."""
+    report passes). An order of the status holding a product with exactly k units (not fewer) is the look-alike.
+    Tier 3 also takes only the orders of customers in two of the three customer groups ("from a General or Retailer
+    customer"): the group is on the customer list/page, not on the reports or the order, so each candidate order's
+    customer has to be looked up; 1+ low-stock order of the third group stays open (it is the distractor)."""
     prod = {p["id"]: p for p in d["products"]}
     status = {o["id"]: o["status"] for o in d["orders"]}
     created = {o["id"]: o["created"] for o in d["orders"]}
+    grp = {c["id"]: c["grp"] for c in d["customers"]}
+    ogrp = {o["id"]: grp[o["customer_id"]] for o in d["orders"]}
 
     lines = {}
     for it in d["order_items"]:
         if status[it["order_id"]] in ("pending", "processing"):
             lines.setdefault(it["order_id"], []).append(prod[it["product_id"]])
 
-    def hits(sts, k, before="9999"):
-        out = {}
-        for oid, ps in lines.items():
-            if status[oid] in sts and created[oid] < before and any(p["stock"] < k for p in ps):
-                out[oid] = [p for p in ps if p["stock"] < k]
-        return out
+    memo = {}
+
+    def hits(sts, k, before="9999", skip=None):  # skip: the customer group whose orders stay open (tier 3)
+        if (sts, k, before, skip) not in memo:
+            if skip:
+                memo[sts, k, before, skip] = {o: v for o, v in hits(sts, k, before).items() if ogrp[o] != skip}
+            else:
+                memo[sts, k, before, skip] = {oid: [p for p in ps if p["stock"] < k] for oid, ps in lines.items()
+                                              if status[oid] in sts and created[oid] < before and any(p["stock"] < k for p in ps)}
+        return memo[sts, k, before, skip]
 
     def multi(h):  # orders whose low-stock products differ in stock (the "fewest units" rule decides the name)
         return sum(len({p["stock"] for p in ps}) >= 2 for ps in h.values())
@@ -2865,24 +3346,29 @@ def _cancel_low_stock_tiered(d, r, feasible, tier):
     if tier == 3:
         sets.append(("open (pending or processing)", ("pending", "processing")))
         befores = [f"2026-{m:02d}-01" for m in range(4, 12)]
-    combos = [(st, sts, k, b, hits(sts, k, b)) for st, sts in sets for k in range(2, 41) for b in befores]
-    sized = [c for c in combos if 4 <= len(c[4]) <= 12 and (c[3] == "9999" or hits(c[1], c[2]).keys() - c[4].keys())]
+    skips = ["Wholesale", "Retailer", "General"] if tier == 3 else [None]
+    combos = [(st, sts, k, b, hits(sts, k, b, g), g) for st, sts in sets for k in range(2, 41) for b in befores for g in skips]
+    sized = [c for c in combos if 4 <= len(c[4]) <= 12 and (c[3] == "9999" or hits(c[1], c[2], skip=c[5]).keys() - c[4].keys())
+             and (c[5] is None or hits(c[1], c[2], c[3]).keys() - c[4].keys())]
     cands = [c for c in sized if multi(c[4]) >= (1 if tier == 2 else 2)]
     if len({(c[1], tuple(c[4])) for c in cands}) < 8:  # too few distinct instances: also those where the rule decides less
         cands += [c for c in sized if c not in cands and multi(c[4]) >= 1] or [c for c in sized if c not in cands]
     cands = cands or [min((c for c in combos if c[4]), key=lambda c: abs(len(c[4]) - 6))]
-    st, sts, k, before, hit = r.choice(cands)
+    st, sts, k, before, hit, skip = r.choice(cands)
     later = sorted(hits(sts, k).keys() - hit.keys())  # tier 3: placed on or after the date, so they stay open
+    grouped = sorted(hits(sts, k, before).keys() - hit.keys())  # tier 3: the third group's orders, they stay open too
     edge = sorted({it["order_id"] for it in d["order_items"] if status[it["order_id"]] in sts and it["order_id"] not in hit
                    and prod[it["product_id"]]["stock"] == k and created[it["order_id"]] < before})  # exactly k units: not fewer
     other = later + sorted(hits(("pending", "processing"), k).keys() - hit.keys())
     safe = [o for o, s in sorted(status.items()) if s in sts and o not in hit]
-    dis = (edge or other or safe)[0]
+    dis = ((grouped if skip else []) or edge or other or safe)[0]
     orders = [{"order_id": o, "products": sorted({p["name"] for p in ps if p["stock"] == min(q["stock"] for q in ps)})}
               for o, ps in sorted(hit.items())]
     day = date.fromisoformat(before) if before != "9999" else None
+    who = f" from a {' or '.join(g for g in ('General', 'Retailer', 'Wholesale') if g != skip)} customer" if skip else ""
     return {"status": st, "statuses": list(sts), "k": k, "orders": orders, "pick": "name the one with the fewest units left",
-            "before": f" placed before {day:%B} 1, 2026" if day else "", "tier": tier,
+            "before": who + (f" placed before {day:%B} 1, 2026" if day else ""), "tier": tier,
+            **({"skip_group": skip, "kept": grouped} if skip else {}),
             "_g": G(feasible, [W("orders", x["order_id"], {"status": "canceled"}) for x in orders],
                     adds=[A("order_comments", {"order_id": x["order_id"],
                                                "body": {"$any": [f"Canceled: {n} is low on stock" for n in x["products"]]}})
@@ -2903,9 +3389,12 @@ _tier("shop.chore.cancel_low_stock", 5, "lookup; Low Stock report (below=k); Ord
 @_v2("shop.wca10160.total_completed", "retrieve", "train", "WebChoreArena shopping_admin task 10160 (adapted: customer names)",
      "What is the total cost for completed orders that {names} purchased{when}?", "/admin", 10, answer_type="number",
      targets="a sum over the 8-25 completed orders of two customers; tier 2: only those in a 3-7 month window (each "
-             "customer has completed orders in and out of it); tier 3: three customers")
+             "customer has completed orders in and out of it); tier 3: three customers, only one category's items of the "
+             "4-12 window orders (order pages; 1+ order without and 1+ mixed)")
 def _(d, r, feasible):
     tier = _shop_tier("shop.wca10160.total_completed")
+    if tier == 3:
+        return _total_completed_t3(d, r, feasible)
     if tier > 1:
         return _total_completed_tiered(d, r, feasible, tier)
     names = Counter(c["name"] for c in d["customers"])
@@ -2954,10 +3443,65 @@ def _total_completed_tiered(d, r, feasible, tier):
                     distractor=[None, "orders", picked[cs[0]["id"]][0], {"status": "canceled"}])}
 
 
+def _total_completed_t3(d, r, feasible):
+    """Tier 3: three customers' completed orders in a window of whole months (each has completed orders inside and
+    outside it), counting only the items of one category: the customer pages show order totals only, so every window
+    order (4-12) has to be opened and its category lines summed (qty x price). 1+ window order has no item of the
+    category and 1+ mixes it with others, so order totals are wrong. The order page shows product names, not categories
+    (look-alike accessories such as "Hoodie Care Kit" carry another category's noun)."""
+    names = Counter(c["name"] for c in d["customers"])
+    prod = {p["id"]: p for p in d["products"]}
+    items = {}
+    for it in d["order_items"]:
+        items.setdefault(it["order_id"], []).append(it)
+    done = {}
+    for o in d["orders"]:
+        if o["status"] == "complete":
+            done.setdefault(o["customer_id"], []).append(o)
+    month = lambda o: int(o["created"][5:7])  # noqa: E731
+    custs = sorted((c for c in d["customers"] if names[c["name"]] == 1 and c["id"] in done), key=lambda c: c["id"])
+
+    def has(o, cat):
+        return [prod[i["product_id"]]["category"] == cat for i in items[o["id"]]]
+
+    def elig(m1, m2, cat):
+        return [c for c in custs if any(m1 <= month(o) <= m2 and any(has(o, cat)) for o in done[c["id"]])
+                and any(not m1 <= month(o) <= m2 for o in done[c["id"]])]
+    wins = [(m1, m2, cat) for m1 in range(1, 12) for m2 in range(m1 + 2, min(m1 + 7, 12)) for cat in sorted(NOUN)
+            if len(elig(m1, m2, cat)) >= 3]
+    for _ in range(500):
+        m1, m2, cat = r.choice(wins)
+        cs = r.sample(elig(m1, m2, cat), 3)
+        ins = [o for c in cs for o in done[c["id"]] if m1 <= month(o) <= m2]
+        if 4 <= len(ins) <= 12 and any(not any(has(o, cat)) for o in ins) and any(any(has(o, cat)) and not all(has(o, cat)) for o in ins):
+            break
+    picked = {c["id"]: sorted(o["id"] for o in done[c["id"]] if m1 <= month(o) <= m2) for c in cs}
+    lines = [[oid, [[prod[i["product_id"]]["sku"], i["qty"]] for i in items[oid] if prod[i["product_id"]]["category"] == cat]]
+             for c in cs for oid in picked[c["id"]]]
+    total = float(sum(Decimal(str(i["price"])) * i["qty"] for c in cs for oid in picked[c["id"]] for i in items[oid]
+                      if prod[i["product_id"]]["category"] == cat))
+    return {"name1": cs[0]["name"], "name2": cs[1]["name"], "customer_ids": [c["id"] for c in cs], "names": _and(c["name"] for c in cs),
+            "customers": [c["name"] for c in cs], "order_ids": [picked[c["id"]] for c in cs], "category": cat, "lines": lines,
+            "when": f" from {MONTHS[m1 - 1]} through {MONTHS[m2 - 1]} 2026, counting only the {cat} items in those orders",
+            "tier": 3,
+            "_g": G(feasible, answer=total, answer_type="number",
+                    distractor=[None, "orders", picked[cs[0]["id"]][0], {"status": "canceled"}])}
+
+
 _COMPLETE_TOTALS = 'tr:has(td:text-is("complete")) td:nth-child(4)'
 
 
 def _total_completed_oracle(p):
+    if p["tier"] == 3:  # every window order's page: each line of the category, its price added qty times
+        lines = dict((oid, ls) for oid, ls in p["lines"])
+        steps = [("answer", "0")]
+        for name, cid, ids in zip(p["customers"], p["customer_ids"], p["order_ids"]):
+            steps += [("goto", "/admin"), ("click", link("Customers › All Customers")), *search(name), ("click", link(name))]
+            for oid in ids:
+                steps += [("click", link(f"#{oid}")), *[("agg_add", f'tr:has(td:text-is("{sku}")) td:nth-child(4)', "sum")
+                                                        for sku, q in lines[oid] for _ in range(q)],
+                          ("goto", f"/admin/customers/{cid}")]
+        return steps
     if p["tier"] == 1:
         pairs = [(p["name1"], _COMPLETE_TOTALS), (p["name2"], _COMPLETE_TOTALS)]
     else:  # the rows of the window's completed orders
@@ -3197,8 +3741,8 @@ ASSIGNABLE = ("Developer", "Maintainer", "Owner")
      'Assign every open issue in {ms_phrase} of the {repo} repo that has no assignee to the user who opened it{cond}.',
      "/", 12, infeasible=True,
      targets="4-10 issues, each assigned to its own author; tier 2: 4-10 of one milestone, only those opened by a "
-             "Developer, Maintainer or Owner of the repo (1+ others stay unassigned); tier 3: 5-10 over two milestones "
-             "(2+ stay unassigned)")
+             "Developer, Maintainer or Owner of the repo (1+ others stay unassigned); tier 3: 6-11 over the milestones due "
+             "before a date (dates only on the Milestones page; a later milestone has 1+ that would qualify), 2+ stay unassigned")
 def _(d, r, feasible):
     tier = _forge_tier("forge.chore.assign_to_author")
     un = _users(d)
@@ -3211,6 +3755,8 @@ def _(d, r, feasible):
 
     def free(v):
         return [i for i in v if i["assignee_id"] is None]
+    if tier == 3:
+        return _assign_author_t3(d, r, feasible, groups, free)
     if tier == 1:
         cands = sorted(k for k, v in groups.items() if 4 <= len(free(v)) <= 10) or \
             [max(groups, key=lambda k: (min(len(free(groups[k])), 10), k))]
@@ -3250,9 +3796,73 @@ def _(d, r, feasible):
                     why=f"the {name[pid]} repo has no milestone named {ms}")}
 
 
+def _assign_author_t3(d, r, feasible, groups, free):
+    """Tier 3: the milestones are named by a due date ("a milestone due before April 1, 2027", or "after"): the dates are
+    only on the repo's Milestones page, so it decides which milestone lists to work through (1-2 of 2-3; another
+    milestone holds 1+ free issue that would qualify), plus the role rule of tier 2 (2+ free issues opened by a Guest or
+    Reporter stay unassigned). 6-11 issues (4-5 on seeds with few splits). Infeasible: no milestone of the repo is due
+    before the date (nothing to assign)."""
+    un, name = _users(d), _pname(d)
+
+    def roles_split(pid, mids):
+        roles = _team(d, pid)
+        v = [i for i in d["issues"] if i["project_id"] == pid and i["state"] == "open" and i["assignee_id"] is None
+             and i["milestone_id"] in mids]
+        return [i for i in v if roles.get(i["author_id"]) in ASSIGNABLE], [i for i in v if roles.get(i["author_id"]) not in ASSIGNABLE]
+
+    def cutoffs(lo, hi):  # dates strictly between two due dates: the 1st or 15th of a month, else the day after the earlier one
+        a, b = date.fromisoformat(lo), date.fromisoformat(hi)
+        firsts = [date(y, m, dd) for y in (a.year, a.year + 1) for m in range(1, 13) for dd in (1, 15) if a < date(y, m, dd) < b]
+        return firsts or ([a + timedelta(days=1)] if a + timedelta(days=1) < b else [])
+    def side(ms, j, after):  # the milestones the date selects, and the others
+        return (ms[j:], ms[:j]) if after else (ms[:j], ms[j:])
+    splits = []  # (pid, due-sorted milestones, j: the cut lies between ms[j-1] and ms[j], after: "due after" else "before")
+    for p in d["projects"]:
+        ms = sorted((m for m in d["milestones"] if m["project_id"] == p["id"]), key=lambda m: m["due_date"])
+        splits += [(p["id"], ms, j, after) for j in range(1, len(ms)) for after in (False, True)
+                   if cutoffs(ms[j - 1]["due_date"], ms[j]["due_date"])]
+
+    def pick(lo, n_out, n_late):
+        out = []
+        for pid, ms, j, after in splits:
+            inm, rest = side(ms, j, after)
+            tg, stay = roles_split(pid, {m["id"] for m in inm})
+            if lo <= len(tg) <= 11 and len(stay) >= n_out and len(roles_split(pid, {m["id"] for m in rest})[0]) >= n_late:
+                out.append((pid, ms, j, after))
+        return out
+    # seeds with few 6+-target splits (2+ role-excluded, a later trap) also take relaxed ones, so instances stay distinct
+    cands = pick(6, 2, 1)
+    for rule in ((5, 1, 1), (5, 1, 0), (4, 0, 0)):
+        if len(cands) >= 6:  # distinct target sets (a seed draws up to 6 instances)
+            break
+        cands += [x for x in pick(*rule) if x not in cands]
+    pid, ms, j, after = r.choice(cands)
+    cut = r.choice(cutoffs(ms[j - 1]["due_date"], ms[j]["due_date"]))
+    if not feasible:  # "before" a date on or before the repo's first due date (1st of that month or the month before)
+        first = date.fromisoformat(ms[0]["due_date"])
+        cut = r.choice([x for x in (date(first.year, first.month, 1), date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1))
+                        if x <= first])
+        j, after = 0, False
+    inm, rest = side(ms, j, after)
+    iss, stay = roles_split(pid, {m["id"] for m in inm}) if feasible else ([], [])
+    iss = sorted(iss, key=lambda i: -i["number"])
+    late = roles_split(pid, {m["id"] for m in rest})[0]
+    ms_title = {m["id"]: m["title"] for m in ms}
+    dis = (late + stay + [i for i in d["issues"] if i["project_id"] == pid and i["assignee_id"] != i["author_id"]])[0]
+    day, word = f"{cut:%B} {cut.day}, {cut.year}", "after" if after else "before"
+    return {"milestone": inm[0]["title"] if inm else "", "milestones": [m["title"] for m in inm], "repo": name[pid],
+            "project_id": pid, "tier": 3, "due_cut": str(cut), "due_side": word, "ms_phrase": f"a milestone due {word} {day}",
+            "cond": ", if that user is a Developer, Maintainer or Owner of the repo (leave the others unassigned)",
+            "issues": [{"number": i["number"], "author": un[i["author_id"]], "milestone": ms_title[i["milestone_id"]]} for i in iss],
+            "_g": G(feasible, [W("issues", i["id"], {"assignee_id": i["author_id"]}) for i in iss],
+                    distractor=[None, "issues", dis["id"], {"assignee_id": dis["author_id"]}],
+                    why=f"no milestone of the {name[pid]} repo is due before {day}")}
+
+
 def _assign_author_oracle(p):
     base = f"/projects/{p['project_id']}/issues"
     out = [*_project_nav(p["repo"], "issues")] + ([("goto", f"/projects/{p['project_id']}/members")] if p.get("tier", 1) > 1 else [])
+    out += [("goto", f"/projects/{p['project_id']}/milestones")] if p.get("tier", 1) == 3 else []  # the due dates
     for ms in p.get("milestones", [p["milestone"]]):
         back = f"{base}?{urlencode({'state': 'open', 'assignee': 'none', 'milestone': ms})}"
         out += [("goto", back), *[st for x in p["issues"] if x.get("milestone", ms) == ms for st in (
@@ -3275,12 +3885,29 @@ def _top(d, f, n=None):
 @_v2("forum.wca30190.upvote_above_avg", "mutate", "train",
      "WebChoreArena reddit task 30190 (adapted: forum and top N; the average is spelled out as that of the N posts)",
      "Upvote all posts among the top {n} most voted that have a number of comments above the average (of those {n} posts) in "
-     "forum {forum}.", "/", 8, infeasible=True, targets="5-14 of the top 20-40 posts")
+     "forum {forum}{cond}.", "/", 8, infeasible=True, targets="5-14 of the top 20-40 posts")
 def _(d, r, feasible):
     tier = _forum_tier("forum.wca30190.upvote_above_avg")
     fname, _ = _forum_maps(d)
     n_comments, mine = Counter(c["post_id"] for c in d["comments"]), _my_votes(d)
-    if tier == 1:
+    cond, kept = "", set()
+    if tier == 3:  # a busy forum's top 30-40 (25 as a fallback): the posts above the average, but not your own posts or
+        cands = []  # the ones you downvoted (your vote shows only on the post page): 5-10 targets, 1+ own post and 1+
+        for n in (30, 35, 40, 25):  # downvoted post above the average, at most 15 posts above it (post pages to read)
+            for g in sorted(fname):
+                top = _top(d, g, n)
+                if not top:
+                    continue
+                above = [p for p in top if n_comments[p["id"]] > sum(n_comments[q["id"]] for q in top) / n]
+                own = [p for p in above if p["author_id"] == 1 and mine.get(p["id"]) != 1]
+                down = [p for p in above if p["author_id"] != 1 and mine.get(p["id"]) == -1]
+                ids = [p["id"] for p in above if p["author_id"] != 1 and mine.get(p["id"]) != -1]
+                if 5 <= len(ids) and len([i for i in ids if mine.get(i) != 1]) <= 10 and len(above) <= 15:
+                    cands.append(((not own) + (not down) + 2 * (n == 25), n, g))
+        _, n, f = r.choice(_fewest_misses(cands, lambda c: c[1:], need=5))
+        cond = ", but leave my own posts and any post I have already downvoted as they are"
+        kept = {p["id"] for p in _top(d, f, n) if p["author_id"] == 1 or mine.get(p["id"]) == -1}
+    elif tier == 1:
         n = 20
         f = r.choice(sorted(f for f in fname if _top(d, f, 20)))
     else:  # a busy forum's top 25-30 (tier 2) or 30-40 (tier 3; 25 where no forum has one): 3-4 Top pages, at most 14
@@ -3297,12 +3924,13 @@ def _(d, r, feasible):
         f = r.choice(cands[n])
     top = _top(d, f, n)
     avg = sum(n_comments[p["id"]] for p in top) / n
-    ids = [p["id"] for p in top if n_comments[p["id"]] > avg]
+    ids = [p["id"] for p in top if n_comments[p["id"]] > avg and p["id"] not in kept]
     want, side, needs = _vote_targets(ids, 1, mine)
     forum = fname[f] if feasible else _missing_forum(d, r)
-    return {"forum": forum, "n": n, "tier": tier, "post_ids": ids, "needs": needs, "average": avg,
+    skip = sorted(i for i in kept if any(p["id"] == i and n_comments[i] > avg for p in top))  # tier 3: above it, left alone
+    return {"forum": forum, "n": n, "tier": tier, "post_ids": ids, "needs": needs, "average": avg, "cond": cond,
             "_g": G(feasible, want, side=side, why=f"there is no forum named {forum}",
-                    distractor=_vote_distractor(d, [p["id"] for p in top + _top(d, f)[n:] if p["id"] not in ids], 1))}
+                    distractor=_vote_distractor(d, skip + [p["id"] for p in top + _top(d, f)[n:] if p["id"] not in ids + skip], 1))}
 
 
 _reg("forum.wca30190.upvote_above_avg",
@@ -3327,6 +3955,20 @@ def _(d, r, feasible):
         if r.random() < 0.5:
             a, b = b, a
         fs = [a, b]
+    elif tier == 3:  # in the top n of forums A and B but not of forum C (n 20-40, 2-4 Top pages each): 2-6 names, 1+ of
+        cands = []  # A and B's common authors is in C's top n, and A, B and C's common authors are not the answer
+        for n in (20, 30, 40):
+            tops = {f: {p["author_id"] for p in _top(d, f, n)} for f in sorted(fname) if _top(d, f, n)}
+            for a in tops:
+                for b in tops:
+                    for c in tops:
+                        both = tops[a] & tops[b]
+                        if a < b and c not in (a, b) and 2 <= len(both - tops[c]) <= 6 and both & tops[c]:
+                            cands.append((n, a, b, c, tops))
+        n, a, b, c, tops = r.choice(cands)
+        if r.random() < 0.5:
+            a, b = b, a
+        fs = [a, b, c]
     else:  # 2-6 names: tier 2 two busy forums' top 30 or 40 (3-4 Top pages each), tier 3 three forums' top 20-40
         from itertools import combinations
         tops = {(f, n): {p["author_id"] for p in _top(d, f, n)} for f in sorted(fname) for n in (20, 30, 40)[tier == 2:]
@@ -3339,9 +3981,13 @@ def _(d, r, feasible):
         n = r.choice(sorted(k for k, v in cands.items() if v))
         fs = list(r.choice(cands[n]))
         r.shuffle(fs)
-    both = sorted(uname[u] for u in set.intersection(*(tops[(f, n)] for f in fs)))
     names = [fname[f] for f in fs]
-    where = f"both forum {names[0]} and forum {names[1]}" if len(fs) == 2 else f"each of the forums {_and(names)}"
+    if tier == 3:
+        both = sorted(uname[u] for u in (tops[fs[0]] & tops[fs[1]]) - tops[fs[2]])
+        where = f"both forum {names[0]} and forum {names[1]}, but no post in the top {n} of forum {names[2]}"
+    else:
+        both = sorted(uname[u] for u in set.intersection(*(tops[(f, n)] for f in fs)))
+        where = f"both forum {names[0]} and forum {names[1]}" if len(fs) == 2 else f"each of the forums {_and(names)}"
     mine = _my_votes(d)
     pid = next(p["id"] for p in _top(d, fs[0], n) if p["id"] not in mine)
     return {"n": n, "a": names[0], "b": names[1], "where": where, "forums": names, "tier": tier,
@@ -3349,10 +3995,11 @@ def _(d, r, feasible):
                     distractor=[None, "votes", [1, pid], {"value": 1}])}  # the intent asks for alphabetical order
 
 
-_reg("forum.wca30120.top_in_both",
-     lambda p: [*[st for f in p.get("forums") or (p["a"], p["b"]) for st in (
-         ("goto", "/"), ("click", "#nav-forums"), ("click", link(f"f/{f}")), ("click", link("Top")),
-         ("top", 'ol.posts a[href^="/u/"]', p["n"]))], ("common",)])
+_reg("forum.wca30120.top_in_both",  # tier 3 reads the third forum's top n too, then answers with A and B's common authors
+     lambda p: [*[st for f in p.get("forums") or (p["a"], p["b"]) for st in (  # minus C's (the generator's answer: the
+         ("goto", "/"), ("click", "#nav-forums"), ("click", link(f"f/{f}")), ("click", link("Top")),  # oracle runner has
+         ("top", 'ol.posts a[href^="/u/"]', p["n"]))],  # no set difference; tests check it against the live pages)
+         ("answer", ", ".join(p["_g"]["answer"])) if p.get("tier") == 3 else ("common",)])
 _tier("forum.wca30120.top_in_both", 3, "lookup; the Top listing of both forums, n/10 pages each; done with the common authors")
 
 # Ideal warm plan per tier (turn 1 recall_lookup, one round of independent reads or writes per turn, done its own turn);
@@ -3362,11 +4009,14 @@ _FORUM_TIER_IDEAL = {
     "forum.wa1510.dislike_user_forum": (5, 6, 6),
     "forum.wa24.downvote_top_k": (4, 6, 6),  # Top page 1; the next pages and the top posts' pages (dates); votes
     "forum.wa22.upvote_newest": (4, 5, 6),  # New page 1; the next pages; (tier 3) the candidates' pages (your vote); votes
-    "forum.wa4.subscribe_from_post": (4, 5, 5),  # the user's profile page 1; its other pages + /forums (ids); replays
+    "forum.wa4.subscribe_from_post": (4, 5, 6),  # the user's profile page 1; its other pages + /forums (ids); (tier 3)
+    # the user's post pages (dates); replays
     "forum.wa6.bio": (3, 5, 5),  # your profile page 1 (post count); its other pages; the settings replay
     "forum.wa27.edit_add_line": (6, 6, 6),  # the post pages give bodies and dates in the same round
-    "forum.wa19.post_in_forums": (4, 5, 5),  # the user's profile page 1; its other pages + /forums (ids); replays
-    "forum.wca30190.upvote_above_avg": (5, 5, 5),  # n/10 Top pages in one round
+    "forum.wa19.post_in_forums": (4, 5, 6),  # the user's profile page 1; its other pages + /forums (ids); (tier 3)
+    # the user's post pages (dates); replays
+    "forum.wca30190.upvote_above_avg": (5, 5, 6),  # n/10 Top pages in one round; (tier 3) the above-average posts'
+    # pages (your downvotes)
     "forum.wca30120.top_in_both": (3, 3, 3),
 }
 for _id, _ideal in _FORUM_TIER_IDEAL.items():

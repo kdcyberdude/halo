@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright
 from recall_agent.sites.server import site_data
 from recall_agent.tasks import TEMPLATES, grade, make_episode
 from recall_agent.tasks.generate import make_task
+from recall_agent.tasks import v2
 from recall_agent.tasks.v2 import ENDPOINTS, FORGE_TIER_IDEAL, FORGE_TIER_OVERRIDE, FORGE_TIERS, V2
 from test_sites_v2 import _oracle
 from test_tasks_v2 import touch_distractor
@@ -137,9 +138,9 @@ def _reads(t):
             "forge.wa328.open_issue": 1 + (n > 1),            # project searches; each repo's issue search for the title
             "forge.wa298.members_of_my_repo": 2 + (n > 1),    # search (+ your profile: your repos); members; open lists
             "forge.wa999.assign_issues": 3,                   # project search; filtered list page 1; its other pages
-            "forge.wa354.star_top": 2,                        # the sorted list page 1; its other pages
+            "forge.wa354.star_top": 2 + (n == 3),             # the sorted list page 1; its other pages (+ candidates' pages)
             "forge.chore.staff_by_workload": 3 + (n > 1),     # both repos; the src list(s), 2 rounds (dst members in round 2)
-            "forge.chore.assign_to_author": 4}[t.template_id]  # repo; filtered list(s), 2 rounds; issue + members pages
+            "forge.chore.assign_to_author": 4 + (n == 3)}[t.template_id]  # repo (+ milestones); filtered list(s), 2 rounds; issue + members
 
 
 def _writes(t):
@@ -447,12 +448,58 @@ def test_star_top(n):
             for x in ps[:p["k"]]:
                 f.star(x["id"])
             assert not grade(task, ep, "Starred.").success
+        _star_top_t3(task, ps)
     with make_episode(task) as ep:  # one too many
         f = Forge(ep, task)
         for i in p["needs"]:
             f.star(i)
         touch_distractor(ep, task)
         assert not grade(task, ep, "Starred.").success
+
+
+def _star_top_t3(task, ps):
+    """Tier 3 counts only the repos I have not starred yet (the star state shows on each repo's page)."""
+    p, d = task.params, site_data("forge", task.seed, 2)
+    mine = {s["project_id"] for s in d["stars"] if s["user_id"] == 1}
+    kind, cond = p["kind"].strip(), p["cond"]
+    pool = [x for x in ps if (not kind or x["visibility"] == kind) and ("do not own" not in cond or x["owner_id"] != 1)]
+    un = [x for x in pool if x["id"] not in mine]
+    assert p["needs"] == p["project_ids"] == [x["id"] for x in un[:p["k"]]] and not set(p["needs"]) & mine
+    assert cond.endswith("have not starred yet") and un[p["k"] - 1]["stars"] - un[p["k"]]["stars"] >= 2
+    assert p["starred_above"] == [x["id"] for x in pool if x["id"] in mine and x["stars"] > un[p["k"] - 1]["stars"]]
+    with make_episode(task) as ep:  # Unstar then Star again on a starred repo above the cut: no change, passes
+        f = Forge(ep, task)
+        for i in p["needs"]:
+            f.star(i)
+        for i in p["starred_above"][:1]:
+            f.star(i, False)
+            f.star(i, True)
+        assert grade(task, ep, "Starred.").success
+        for i in p["starred_above"][:1]:  # pressing the button on it once unstars it
+            f.star(i, False)
+            assert not grade(task, ep, "Starred.").success
+    if p["starred_above"]:
+        with make_episode(task) as ep:  # the top k of the list with the starred ones skipped: the cut not pushed down
+            f = Forge(ep, task)
+            for x in pool[:p["k"]]:
+                if x["id"] not in mine:
+                    f.star(x["id"])
+            assert not grade(task, ep, "Starred.").success
+    if pool is not ps and len(pool) < len(ps):  # the top k not yet starred repos of all repos (list condition ignored)
+        un_all = [x for x in ps if x["id"] not in mine][:p["k"]]
+        if [x["id"] for x in un_all] != p["needs"]:
+            with make_episode(task) as ep:
+                f = Forge(ep, task)
+                for x in un_all:
+                    f.star(x["id"])
+                assert not grade(task, ep, "Starred.").success
+
+
+def test_star_top_t3_traps_are_common():
+    """Most tier-3 instances have an already starred repo above the cut and (for a filtered list) an excluded one."""
+    tasks = [inst("forge.wa354.star_top", 3, seeds=[s]) for s in range(7000, 7040)]
+    assert sum(bool(t.params["starred_above"]) for t in tasks) >= 36
+    assert all(5 <= len(t.params["needs"]) <= 8 or len(t.params["needs"]) == 4 for t in tasks)
 
 
 @pytest.mark.parametrize("n", TIERS)
@@ -520,5 +567,19 @@ def test_assign_to_author(n):
         for x in p["issues"]:
             f.assign(p["project_id"], x["number"], un[1])
         assert not grade(task, ep, "Assigned.").success or all(x["author"] == un[1] for x in p["issues"])
-    if n == 3:
-        assert len(p["milestones"]) == 2 and {x["milestone"] for x in p["issues"]} <= set(p["milestones"])
+    if n == 3:  # the milestones due before the date (only on the Milestones page), plus the role rule
+        allms = sorted((m for m in d["milestones"] if m["project_id"] == p["project_id"]), key=lambda m: m["due_date"])
+        due = [m["title"] for m in allms if (m["due_date"] > p["due_cut"] if p["due_side"] == "after" else m["due_date"] < p["due_cut"])]
+        assert p["milestones"] == due and 1 <= len(due) < len(allms) and {x["milestone"] for x in p["issues"]} <= set(due)
+        assert 4 <= len(p["issues"]) <= 11
+        team = {m["user_id"]: m["role"] for m in d["members"] if m["project_id"] == p["project_id"]}
+        later = [i for i in d["issues"] if i["project_id"] == p["project_id"] and i["state"] == "open" and i["assignee_id"] is None
+                 and ms.get(i["milestone_id"]) not in due and i["milestone_id"] and team.get(i["author_id"]) in v2.ASSIGNABLE]
+        if later:
+            with make_episode(task) as ep:  # every milestone of the repo (the date ignored)
+                f = Forge(ep, task)
+                for x in p["issues"]:
+                    f.assign(p["project_id"], x["number"], x["author"])
+                for i in later:
+                    f.assign(p["project_id"], i["number"], un[i["author_id"]])
+                assert not grade(task, ep, "Assigned.").success

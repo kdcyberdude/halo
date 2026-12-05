@@ -1,0 +1,7 @@
+Nebius Token Factory: failed + Computer Use was denied access to the running Brave window.
+Mistral: failed + Computer Use was denied access to the running Brave window.
+Tavily: failed + Computer Use was denied access to the running Brave window.
+Firecrawl: failed + Computer Use was denied access to the running Brave window.
+White Circle: failed + Computer Use was denied access to the running Brave window.
+Modal: failed + Browser authorization could not proceed because Computer Use was denied access to the running Brave window.
+Baseten: failed + Computer Use was denied access to the running Brave window.

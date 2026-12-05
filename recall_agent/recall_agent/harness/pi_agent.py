@@ -36,7 +36,7 @@ from pathlib import Path
 from .recall_client import RecallMCP, free_port
 
 # Bumped when the pi harness changes what an episode does without changing the prompt, tools or settings (harness_rev).
-PI_HARNESS_VERSION = "3"  # 3: tool results capped at 16000 chars, max_tokens clamped to fit the window. 2: pi's own default system prompt; facts on the tools (extension/halo.ts)
+PI_HARNESS_VERSION = "6"  # 6: allowlisted env (no keys), per-episode HOME/TMPDIR, bash in bin/sandbox (Landlock). 5: 5: tool descriptions name other tools by their pi names (mcp__<server>__<tool>). 4: 4: pi's built-in MCP (exposure direct, tools mcp__<server>__<tool>), facts in the tool descriptions, newest image only, screenshot tool on by default when the server takes images. 3: 3: tool results capped at 16000 chars, max_tokens clamped to fit the window. 2: pi's own default system prompt; facts on the tools (extension/halo.ts)
 PI_DIR = Path(os.environ.get("PI_HARNESS_DIR") or Path(__file__).resolve().parents[3] / "pi-harness")
 PI_CLI = "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"
 
@@ -69,7 +69,8 @@ _SNAP = ("Returns the page as text: title, url, a notice line if the page shows 
          "elements with refs such as [e12], then the page text.")
 _RO = {"annotations": {"readOnlyHint": True, "openWorldHint": False}}
 BROWSER_TOOL_DEFS = [
-    _tool("browser_navigate", "Load a URL in the browser tab. `url` is absolute, or relative to the current page. " + _SNAP,
+    _tool("browser_navigate", "Load a URL in the browser tab. The browser is already signed in to the task's sites. "
+          "`url` is absolute, or relative to the current page. " + _SNAP,
           {"url": {"type": "string"}}, ["url"]),
     _tool("browser_navigate_back", "Go back one entry in the tab's history. Returns the page as browser_snapshot does.",
           {}, []),
@@ -91,8 +92,18 @@ BROWSER_TOOL_DEFS = [
            "value": {"type": "string", "description": "Label or value of the option."}}, ["ref", "value"]),
 ]
 BROWSER_TOOLS = {t["name"] for t in BROWSER_TOOL_DEFS}
+RECALL_CLI_NOTE = ("In bash, the `recall` command uses the browser's signed-in session: `recall lookup` and `recall replay` "
+                   "do what recall_lookup and recall_replay do, `recall fetch URL` sends any request from the open tab "
+                   "(`recall --help`).")
+# pi's built-in MCP names a server's tool mcp__<server>__<tool>; rows count tools under the server's own name
+_MCP_NAME = re.compile(r"^mcp__[A-Za-z0-9_]+?__(?=(?:browser_|recall_))")
+
+
+def tool_name(name: str) -> str:
+    """The tool's own name: mcp__browser__browser_click -> browser_click (rows stay comparable across harnesses)."""
+    return _MCP_NAME.sub("", name or "")
 _TO_TOOLENV = {"browser_navigate": "browser_open", "browser_select_option": "browser_select"}  # ToolEnv's names
-# On-demand screenshot (off by default: eval --pi-screenshots). 1280x800 px = 640 Inkling image tokens (one token per
+# On-demand screenshot (eval --pi-screenshots; by default on when the server takes images). 1280x800 px = 640 Inkling image tokens (one token per
 # 40x40 patch, research/cua-setups.md). The model must be served with images enabled (SGLang --enable-multimodal).
 SCREENSHOT_W, SCREENSHOT_H = 1280, 800
 SCREENSHOT_TOOL_DEF = _tool("browser_take_screenshot", f"Take a screenshot of the visible part of the page "
@@ -103,9 +114,58 @@ DONE_TOOL = {"name": "done", "parameters": {"status": ["success", "infeasible"],
 
 def pi_settings_dict(screenshots: bool = False) -> dict:
     """What harness_rev hashes for a pi run (prompt, tools, settings, versions)."""
-    return {**({"screenshot_tool": SCREENSHOT_TOOL_DEF} if screenshots else {}),"extension": _extension_sha(), "browser_tools": BROWSER_TOOL_DEFS, "done": DONE_TOOL,
+    return {**({"screenshot_tool": SCREENSHOT_TOOL_DEF} if screenshots else {}),"extension": _extension_sha(), "recall_cli_note": RECALL_CLI_NOTE, "browser_tools": BROWSER_TOOL_DEFS, "done": DONE_TOOL,
             "settings": PI_SETTINGS, "context_window": CONTEXT_WINDOW, "max_output_tokens": MAX_OUTPUT_TOKENS,
             "pi": pi_version(), "version": PI_HARNESS_VERSION, "nudge": NUDGE}
+
+
+_PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+async def server_takes_images(base_url: str, model: str, api_key_env: str = "OPENAI_API_KEY") -> bool:
+    """Whether the server accepts an image part (SGLang without --enable-multimodal answers 400 "Model only supports
+    text input"): one 1-token request with a 1x1 PNG."""
+    import httpx
+
+    body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": [
+        {"type": "text", "text": "ok"}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_PNG_1PX}"}}]}]}
+    try:
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post(base_url.rstrip("/") + "/chat/completions", json=body,
+                             headers={"Authorization": f"Bearer {os.environ.get(api_key_env) or 'EMPTY'}"})
+        return r.status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+# what pi's process may see of the caller's environment (plus LC_*, the provider key and our own settings)
+_ENV_PASS = {"PATH", "LANG", "TERM", "USER", "LOGNAME", "SHELL", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"}
+_SANDBOX_RO = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"]
+
+
+def sandbox_spec(episode_dir: Path, urls: list[str]) -> dict:
+    """bin/sandbox policy for one episode's bash: read system dirs and the recall CLI, read/write only the episode's
+    own folder (work, HOME, TMPDIR) and /dev, TCP connect only to the ports of `urls` (the harness API and the
+    episode's sites): not the browser's debugging port, the recall daemon, the model server or other episodes."""
+    from urllib.parse import urlsplit
+
+    ports = sorted({p for u in urls if (p := urlsplit(u).port or (443 if u.startswith("https") else 80))})
+    return {"ro": _SANDBOX_RO + [str(PI_DIR / "bin")], "rw": [str(episode_dir), "/dev"], "connect": ports}
+
+
+_SANDBOX_MODE: str | None = None
+
+
+def sandbox_mode() -> str:
+    """"landlock" when bin/sandbox can enforce its policy on this machine, else "none" (macOS, kernels before 6.7)."""
+    global _SANDBOX_MODE
+    if _SANDBOX_MODE is None:
+        try:
+            _SANDBOX_MODE = subprocess.run([str(PI_DIR / "bin" / "sandbox"), "--probe"], capture_output=True, text=True,
+                                           timeout=30).stdout.strip() or "none"
+        except (OSError, subprocess.SubprocessError):
+            _SANDBOX_MODE = "none"
+    return _SANDBOX_MODE
 
 
 def _extension_sha() -> str:
@@ -150,6 +210,27 @@ class EpisodeTools:
                 self._recall_defs = [{"name": f["name"], "description": f["description"], "inputSchema": f["parameters"]}
                                      for t in TOOLS for f in [t["function"]] if f["name"].startswith("recall_")]
         return self._recall_defs
+
+    async def pi_tool_defs(self, kind: str) -> list[dict]:
+        """A server's tools/list as pi shows it: every tool named in a description or schema is written as the name
+        pi declares (mcp__<server>__<tool>), so the model never reads a tool name that does not exist. The shared
+        definitions (and the Python harness) keep the short names."""
+        browser = [d["name"] for d in self.browser_defs]
+        recall = [d["name"] for d in await self.recall_defs()]
+        full = {**{n: f"mcp__browser__{n}" for n in browser}, **{n: f"mcp__recall__{n}" for n in recall}}
+        pat = re.compile(r"(?<!\w)(" + "|".join(sorted(map(re.escape, full), key=len, reverse=True)) + r")(?!\w)")
+        defs = self.browser_defs if kind == "browser" else await self.recall_tool_defs()
+        out = []
+        for d in defs:
+            rest = json.loads(pat.sub(lambda m: full[m.group(1)], json.dumps({k: v for k, v in d.items() if k != "name"})))
+            out.append({"name": d["name"], **rest})
+        return out
+
+    async def recall_tool_defs(self) -> list[dict]:
+        """The recall server's tools/list: the recall tools, with the `recall` CLI named on recall_lookup (a fact the
+        model needs, given the standard way: in a tool description)."""
+        return [{**d, "description": d["description"].rstrip() + " " + RECALL_CLI_NOTE} if d["name"] == "recall_lookup" else d
+                for d in await self.recall_defs()]
 
     async def call(self, name: str, args: dict) -> str:
         if name == "browser_navigate_back":
@@ -299,7 +380,7 @@ class EpisodeServer:
         if method == "ping":
             return JSONResponse(_rpc_ok(mid, {}), headers=headers)
         if method == "tools/list":
-            defs = ep.browser_defs if kind == "browser" else await ep.recall_defs()
+            defs = await ep.pi_tool_defs(kind)
             return JSONResponse(_rpc_ok(mid, {"tools": defs}), headers=headers)
         if method == "tools/call":
             name, args = params.get("name"), params.get("arguments") or {}
@@ -427,17 +508,25 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
     tok = server.register(tools)
     # always a neutral temp path: the cwd is in pi's system prompt, so a keep_dir named after the task would leak it
     tmp = Path(tempfile.mkdtemp(prefix="pi_ep_"))
-    agent_dir, work = tmp / "agent", tmp / "work"
-    work.mkdir(exist_ok=True)
+    agent_dir, work, home, etmp = tmp / "agent", tmp / "work", tmp / "home", tmp / "tmp"
+    for d in (work, home, etmp):  # the episode's own HOME and TMPDIR (no /tmp shared with other episodes)
+        d.mkdir(exist_ok=True)
     write_agent_dir(agent_dir, base_url=base_url, model=model, temperature=temperature, seed=seed, max_tokens=max_tokens,
                     api_key_env=api_key_env, images=screenshots, extra_body=extra_body)
-    penv = {**os.environ, "PI_CODING_AGENT_DIR": str(agent_dir), "PI_OFFLINE": "1",
-            "PATH": f"{PI_DIR / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
-            "RECALL_API": f"{server.base}/api/{tok}",
-            "PI_HALO_MCP": json.dumps({"browser": f"{server.base}/mcp/browser/{tok}", "recall": f"{server.base}/mcp/recall/{tok}"})}
+    # pi gets an allowlisted environment only (never the caller's other *_KEY/*_TOKEN/*_SECRET); its bash gets less
+    # (extension: no provider key, no PI_HALO_*), inside the sandbox (bin/sandbox: Landlock where available)
+    penv = {k: v for k, v in os.environ.items() if k in _ENV_PASS or k.startswith("LC_")}
+    if os.environ.get(api_key_env):
+        penv[api_key_env] = os.environ[api_key_env]  # pi's provider key (models.json apiKey "$<env>")
+    penv.update({"HOME": str(home), "TMPDIR": str(etmp), "PI_CODING_AGENT_DIR": str(agent_dir), "PI_OFFLINE": "1",
+                 "PATH": f"{PI_DIR / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
+                 "RECALL_API": f"{server.base}/api/{tok}",
+                 "PI_HALO_MCP": json.dumps({"browser": f"{server.base}/mcp/browser/{tok}", "recall": f"{server.base}/mcp/recall/{tok}"}),
+                 "PI_HALO_SANDBOX_BIN": str(PI_DIR / "bin" / "sandbox"),
+                 "PI_HALO_SANDBOX_SPEC": json.dumps(sandbox_spec(tmp, [server.base, *(getattr(env, "sites", None) or {}).values()]))})
     penv["PI_HALO_REQUEST_LOG"] = str(tmp / "requests.jsonl")  # every model call's input, as sent (model_calls)
     cmd = [node_bin(), str(PI_DIR / PI_CLI), "--mode", "rpc", "--no-session", "--offline", "--model", f"halo/{model}",
-           "--no-extensions", "--extension", str(EXTENSION), "--no-mcp", "--no-context-files",
+           "--no-extensions", "--extension", "builtin:mcp", "--extension", str(EXTENSION), "--no-context-files",
            "--no-skills", "--no-prompt-templates", "--no-themes"]
     events: list[dict] = []
     responses: dict[str, asyncio.Future] = {}
@@ -525,6 +614,7 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
     out["n_fetches"], out["n_screenshots"] = tools.n_fetches, tools.n_screenshots
     out["pi_wall_time_s"] = round(time.monotonic() - t0, 3)
     out["model_calls"] = model_call_segments(requests, events)
+    out["sandbox"] = sandbox_mode()
     if requests and requests[0].get("tools"):
         out["tools"] = requests[0]["tools"]  # the tool schemas exactly as sent
     return out
@@ -713,7 +803,7 @@ def convert_events(events: list[dict]) -> dict:
         elif t == "tool_execution_start":
             starts[ev.get("toolCallId")] = ev["_t"]
         elif t == "tool_execution_end":
-            name = ev.get("toolName")
+            name = tool_name(ev.get("toolName"))  # counted under the tool's own name (no mcp__ prefix)
             by_name[name] += 1
             if ev.get("toolCallId") in starts:
                 intervals.append((starts.pop(ev["toolCallId"]), ev["_t"]))

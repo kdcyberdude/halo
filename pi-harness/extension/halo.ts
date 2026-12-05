@@ -1,35 +1,41 @@
 /**
- * RecallBench extension for pi: the episode's MCP tools under their own names, the `done` tool, and an optional
- * log of every provider request.
+ * RecallBench extension for pi: registers the episode's MCP servers with pi's built-in MCP support, the `done` tool,
+ * the context-window guards and an optional log of every provider request.
  *
  * Environment (set by recall_agent/harness/pi_agent.py for each episode):
- *   PI_HALO_MCP          JSON {server name: streamable-HTTP URL}. Every tool a server lists is registered under the
- *                        name the server gives it (browser_click, recall_replay, ...), not pi's mcp__<server>__<tool>,
- *                        so trajectories use the same tool names as the Python harness and the design doc.
+ *   PI_HALO_MCP          JSON {server name: streamable-HTTP URL}. Each is registered with pi.registerMcpServer and
+ *                        exposure "direct": pi declares its tools to the model as mcp__<server>__<tool> (pi's default,
+ *                        "codemode", would hide them behind a code tool). Facts the model needs (the browser is signed
+ *                        in, the `recall` CLI) are in the servers' tool descriptions.
  *   PI_HALO_REQUEST_LOG  optional path: each provider request payload is appended to it as one JSON line.
  *   PI_HALO_CONTEXT      the server's context window in tokens (default 32768).
  *   PI_HALO_MAX_RESULT_CHARS  cap on the text of one tool result, bash included (default 16000, about 5-7k tokens).
+ *   PI_HALO_SANDBOX_BIN, PI_HALO_SANDBOX_SPEC  pi-harness/bin/sandbox and its policy (JSON): every bash command runs
+ *                        under it (Landlock: only the episode's folder and system dirs readable, TCP connect only to
+ *                        the episode's sites and the harness API; unrestricted where Landlock is missing).
  *
- * Fitting the window: pi's own limits assume a large window (bash keeps up to 50 KB, ~20k tokens) and compaction runs
- * between turns, so one big result could push a request past a 32k window (seen: 25k input + 8192 completion). Each
- * tool result's text is cut to PI_HALO_MAX_RESULT_CHARS with a notice, and a request's max_tokens is lowered so input
- * plus completion fit the window (estimated at 2.3 chars per token, the densest content measured; at least 1024).
+ * bash: pi's own bash tool (same description and prompt lines) with a spawn hook that gives the command only an
+ * allowlisted environment (no provider key, no PI_HALO_* settings, no other *_KEY/_TOKEN/_SECRET) and the sandbox.
  *
- * MCP goes through pi's own client (@earendil-works/pi-mcp); only the naming differs from pi's built-in MCP support.
+ * Fitting the window: pi's own limits assume a large window (bash keeps up to 50 KB, ~20k tokens; MCP text up to
+ * 20 KB) and compaction runs between turns, so one big result could push a request past a 32k window (seen: 25k input
+ * + 8192 completion). Each tool result's text is cut to PI_HALO_MAX_RESULT_CHARS with a notice, and a request's
+ * max_tokens is lowered so input plus completion fit the window (estimated at 2.3 chars per token, the densest content
+ * measured; at least 1024).
  *
- * pi builds its own default system prompt (no --system-prompt). The facts the model needs are given the standard way,
- * on the tools: a promptSnippet (one line in the prompt's <tools> section: the first sentence of the tool's
- * description) and promptGuidelines (bullets in <rules>) for done, the browser and the `recall` CLI. Facts only, no
- * strategy hints.
+ * Images: only the newest tool-result image (browser_take_screenshot) stays in the context; older ones are replaced by
+ * a one-line note before each model call (research/browser-control-modality.md).
+ *
+ * pi builds its own default system prompt (no --system-prompt). Facts only, no strategy hints: done's own
+ * description, and the MCP servers' tool descriptions.
  */
 import { appendFileSync } from "node:fs";
 
-import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { McpClient, normalizeMcpInputSchema, StreamableHttpTransport } from "@earendil-works/pi-mcp";
+import { createBashToolDefinition, defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
-const TOOL_TIMEOUT_MS = 180_000;
+const TOOL_TIMEOUT_S = 180;
 const CONTEXT = Number(process.env.PI_HALO_CONTEXT || 32768);
 const MAX_RESULT_CHARS = Number(process.env.PI_HALO_MAX_RESULT_CHARS || 16000);
 const CHARS_PER_TOKEN = 2.3;
@@ -39,33 +45,15 @@ function payloadChars(payload: { messages?: unknown; tools?: unknown }): number 
 	return JSON.stringify(payload.messages ?? []).length + JSON.stringify(payload.tools ?? []).length;
 }
 
-// <rules> bullets, keyed by the tool that carries them (each names the tools it is about, as pi asks)
-const GUIDELINES: Record<string, string[]> = {
-	done: [
-		"Call done when the task is finished. If the task asks a question, put the answer in done's `answer`.",
-		'If the task cannot be done as stated, change nothing and call done with status "infeasible" and the reason in `answer`.',
-	],
-	browser_navigate: ["The browser used by the browser_* tools is already signed in to the task's sites."],
-	recall_lookup: [
-		"In bash, the `recall` command uses the browser's signed-in session: `recall lookup` and `recall replay` do what " +
-			"recall_lookup and recall_replay do, `recall fetch URL` sends any request from the open tab (`recall --help`).",
-	],
-};
-
-function snippet(description: string): string {
-	const first = description.trim().match(/^.*?[.!?](\s|$)/);
-	return (first ? first[0] : description).trim();
-}
-
 const doneTool = defineTool({
 	name: "done",
 	label: "Done",
 	description:
-		"End the task. `status` is \"success\" when the task was done or the question answered, \"infeasible\" when it " +
-		"cannot be done as stated. `answer` is the reply to the user: the answer if the task asked a question (text, a " +
-		"number, or a list of values), otherwise one line saying what was done or why it could not be done.",
+		"End the task: call done when the task is finished. `status` is \"success\" when the task was done or the " +
+		"question answered, \"infeasible\" when it cannot be done as stated (then change nothing, and give the reason " +
+		"in `answer`). `answer` is the reply to the user: the answer if the task asked a question (text, a number, or a " +
+		"list of values), otherwise one line saying what was done or why it could not be done.",
 	promptSnippet: "End the task and give the reply to the user",
-	promptGuidelines: GUIDELINES.done,
 	parameters: Type.Object({
 		status: Type.Optional(StringEnum(["success", "infeasible"] as const)),
 		answer: Type.Optional(
@@ -77,15 +65,29 @@ const doneTool = defineTool({
 	},
 });
 
-function textOf(result: { content?: Array<{ type: string; text?: string }> }): string {
-	return (result.content ?? [])
-		.filter((b) => b.type === "text")
-		.map((b) => b.text ?? "")
-		.join("\n");
+// the only variables a bash command sees (pi adds its PI_SESSION_*/PI_MODEL/... session variables, kept)
+const BASH_ENV = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "USER", "LOGNAME", "SHELL", "RECALL_API",
+	"PI_SESSION_ID", "PI_SESSION_FILE", "PI_PROVIDER", "PI_MODEL", "PI_REASONING_LEVEL"];
+
+function shq(s: string): string {
+	return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 export default async function (pi: ExtensionAPI) {
 	pi.registerTool(doneTool);
+
+	const sandbox = process.env.PI_HALO_SANDBOX_BIN;
+	const spec = process.env.PI_HALO_SANDBOX_SPEC;
+	pi.registerTool(
+		createBashToolDefinition(process.cwd(), {
+			spawnHook: ({ command, cwd, env }) => {
+				const clean: Record<string, string> = {};
+				for (const k of BASH_ENV) if (env[k] !== undefined) clean[k] = env[k] as string;
+				if (!sandbox || !spec) return { command, cwd, env: clean };
+				return { command: `exec ${shq(sandbox)} /bin/bash -c ${shq(command)}`, cwd, env: { ...clean, HALO_SANDBOX: spec } };
+			},
+		}) as never,
+	);
 
 	pi.on("tool_result", (event) => {
 		const blocks = (event.content ?? []) as Array<{ type: string; text?: string }>;
@@ -100,6 +102,25 @@ export default async function (pi: ExtensionAPI) {
 		});
 		content.push({ type: "text", text: `\n… [output cut to fit the context window: ${total - MAX_RESULT_CHARS} of ${total} chars not shown]` });
 		return { content: content as never };
+	});
+
+	// only the newest tool-result image stays in the context
+	pi.on("context", (event) => {
+		const msgs = event.messages as Array<{ role: string; content?: Array<{ type: string }> }>;
+		const withImg = msgs
+			.map((m, i) => (m.role === "toolResult" && (m.content ?? []).some((b) => b.type === "image") ? i : -1))
+			.filter((i) => i >= 0);
+		if (withImg.length < 2) return undefined;
+		for (const i of withImg.slice(0, -1)) {
+			const m = msgs[i];
+			msgs[i] = {
+				...m,
+				content: (m.content ?? []).map((b) =>
+					b.type === "image" ? { type: "text", text: "[older screenshot removed: only the newest is kept]" } : b,
+				),
+			};
+		}
+		return { messages: msgs as never };
 	});
 
 	pi.on("before_provider_request", (event) => {
@@ -119,41 +140,7 @@ export default async function (pi: ExtensionAPI) {
 	}
 
 	const servers = JSON.parse(process.env.PI_HALO_MCP || "{}") as Record<string, string>;
-	const clients: McpClient[] = [];
 	for (const [server, url] of Object.entries(servers)) {
-		const client = new McpClient({ name: "pi-halo", version: "1" });
-		await client.connect(new StreamableHttpTransport({ url, openGetStream: false }));
-		clients.push(client);
-		for (const tool of await client.listTools()) {
-			pi.registerTool({
-				name: tool.name,
-				label: `${server}/${tool.name}`,
-				description: tool.description?.trim() || tool.name,
-				promptSnippet: snippet(tool.description || tool.name),
-				...(GUIDELINES[tool.name] ? { promptGuidelines: GUIDELINES[tool.name] } : {}),
-				parameters: normalizeMcpInputSchema(tool.inputSchema as Record<string, unknown>) as never,
-				...(tool.annotations ? { annotations: tool.annotations as never } : {}),
-				async execute(_toolCallId, params, signal) {
-					const result = await client.callTool(tool.name, (params ?? {}) as Record<string, unknown>, {
-						signal,
-						timeoutMs: TOOL_TIMEOUT_MS,
-					});
-					const text = textOf(result as never) || (result.isError ? `error: ${tool.name} failed` : "");
-					// images (browser_take_screenshot) go to the model as image content; pi's openai-completions
-					// provider sends them in a user message right after the tool results
-					const images = ((result.content ?? []) as Array<{ type: string; data?: string; mimeType?: string }>)
-						.filter((b) => b.type === "image" && b.data)
-						.map((b) => ({ type: "image" as const, data: b.data as string, mimeType: b.mimeType || "image/png" }));
-					return {
-						content: [...images, { type: "text" as const, text }],
-						details: { server, tool: tool.name },
-						...(result.isError ? { isError: true } : {}),
-					};
-				},
-			});
-		}
+		pi.registerMcpServer(server, { url, exposure: "direct", timeout: TOOL_TIMEOUT_S });
 	}
-	pi.on("session_shutdown", async () => {
-		await Promise.allSettled(clients.map((c) => c.close()));
-	});
 }

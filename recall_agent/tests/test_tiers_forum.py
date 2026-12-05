@@ -10,6 +10,7 @@ Seeds >= 4000 (never 1001-1003)."""
 import re
 from collections import Counter
 from datetime import date
+from fractions import Fraction
 
 import httpx
 import pytest
@@ -123,25 +124,43 @@ def site_targets(c, task):
         cands = [x["id"] for x in rows(c, f"/u/{p['user']}") if x["forum"] == p["forum"]]
         days = {i: post_page(c, i)[0] for i in cands}
         assert not day or day not in days.values()  # "since" reads the same inclusive or exclusive
-        return [i for i in cands if not day or days[i] > day], cands
+        other = -1 if "already disliked" in task.intent else 1 if "already liked" in task.intent else None  # tier 3
+        assert (other is not None) == (tier == 3)
+        return [i for i in cands if (not day or days[i] > day) and (other is None or post_page(c, i)[1] != other)], cands
     if tid == "forum.wa22.upvote_newest":
         new = rows(c, f"/f/{p['forum']}")
+        who = whoami(c)
         keep = (lambda x: True) if tier == 1 else (lambda x: x["comments"] == 0) if tier == 2 else \
-            (lambda x: post_page(c, x["id"])[1] == 0)
+            (lambda x: x["comments"] > 0 and x["author"] != who and post_page(c, x["id"])[1] == 0)
         assert re.search(rf"newest {p['k']} posts", task.intent)
+        assert tier < 3 or "by other people that have comments and that I have not voted on yet" in task.intent
         sel = [x["id"] for x in new if keep(x)][:p["k"]]
         return sel, [x["id"] for x in new[:new.index(next(x for x in new if x["id"] == sel[-1])) + 1]]
     if tid == "forum.wa24.downvote_top_k":
         top = rows(c, f"/f/{p['forum']}", sort="top")
-        sel = [x["id"] for x in top if not day or post_page(c, x["id"])[0] >= day][:p["k"]]
+        who = whoami(c)
+        assert tier < 3 or "by other people that I have not voted on yet" in task.intent
+        ok = (lambda x: True) if tier < 3 else (lambda x: x["author"] != who and post_page(c, x["id"])[1] == 0)
+        sel = [x["id"] for x in top if (not day or post_page(c, x["id"])[0] >= day) and ok(x)][:p["k"]]
+        if day and tier == 3:  # "since" reads the same inclusive or exclusive
+            assert sel == [x["id"] for x in top if post_page(c, x["id"])[0] > day and ok(x)][:p["k"]]
         return sel, [x["id"] for x in top[:top.index(next(x for x in top if x["id"] == sel[-1])) + 1]]
     if tid == "forum.wca30190.upvote_above_avg":
         n = int(re.search(r"top (\d+) most voted", task.intent).group(1))
         top = rows(c, f"/f/{p['forum']}", sort="top")
         assert top[n - 1]["score"] > top[n]["score"]
         avg = sum(x["comments"] for x in top[:n]) / n
-        return [x["id"] for x in top[:n] if x["comments"] > avg], [x["id"] for x in top[:n]]
+        leave = "leave my own posts and any post I have already downvoted as they are" in task.intent
+        assert leave == (tier == 3)
+        who = whoami(c)
+        return [x["id"] for x in top[:n] if x["comments"] > avg and not (leave and (x["author"] == who or post_page(c, x["id"])[1] == -1))], \
+            [x["id"] for x in top[:n]]
     if tid == "forum.wca30120.top_in_both":
+        if tier == 3:  # in the top n of A and of B, but not of C
+            a, b, n, cc = re.search(r"in both forum (\w+) and forum (\w+), but no post in the top (\d+) of forum (\w+)\.", task.intent).groups()
+            assert int(n) == p["n"]
+            sets = [{x["author"] for x in rows(c, f"/f/{f}", sort="top")[:p["n"]]} for f in (a, b, cc)]
+            return sorted((sets[0] & sets[1]) - sets[2]), sorted(sets[0] & sets[1])
         names = re.search(r"in (?:both forum (\w+) and forum (\w+)|each of the forums (\w+), (\w+) and (\w+))\.", task.intent).groups()
         sets = [{x["author"] for x in rows(c, f"/f/{f}", sort="top")[:p["n"]]} for f in names if f]
         return sorted(set.intersection(*sets)), sorted(set.intersection(*sets[:2]))
@@ -150,9 +169,14 @@ def site_targets(c, task):
             names = re.findall(r'"(\w+)"', task.intent) if tid.endswith("subscribe_from_post") else p["forums"].replace(" and ", ", ").split(", ")
             return sorted(names), []
         user = re.search(r"forum that (\w+) has posted in", task.intent).group(1)
-        assert user == p["user"]
-        mine = sorted({x["forum"] for x in rows(c, f"/u/{user}")})
-        return mine, []
+        assert user == p["user"] and bool(day) == (tier == 3)
+        theirs = rows(c, f"/u/{user}")
+        if day:  # tier 3: the forums of their posts since that day; the forums of only older posts are the look-alikes
+            days = {x["id"]: post_page(c, x["id"])[0] for x in theirs}
+            assert day not in days.values()
+            new = sorted({x["forum"] for x in theirs if days[x["id"]] > day})
+            return new, sorted({x["forum"] for x in theirs} - set(new))
+        return sorted({x["forum"] for x in theirs}), []
     if tid == "forum.wa27.edit_add_line":
         fs = re.search(r"in the (\w+)(?: and (\w+))? forums?", task.intent).groups()
         cands = [x["id"] for x in rows(c, "/u/" + me(c)) if x["forum"] in fs]
@@ -167,6 +191,11 @@ def site_targets(c, task):
         n, score = Counter(x["forum"] for x in mine), Counter()
         for x in mine:
             score[x["forum"]] += x["score"]
+        if "on average" in task.intent:  # tier 3: the best average score among forums with m+ of my posts
+            m = int(re.search(r"posted at least (\d+) times", task.intent).group(1))
+            avg = sorted(((Fraction(score[f], n[f]), f) for f in n if n[f] >= m), reverse=True)
+            assert tier == 3 and avg[0][0] > avg[1][0] > avg[2][0]
+            return f"{lead} f/{avg[0][1]} and f/{avg[1][1]}", f"{lead} f/{avg[1][1]} and f/{avg[0][1]}"
         by = n if "most posts" in task.intent else score
         (a, va), (b, vb), (_, vc) = by.most_common(3)
         assert va > vb and (tier == 2 or vb > vc)
@@ -174,6 +203,11 @@ def site_targets(c, task):
             return f"{lead} f/{a}", f"{lead} f/{b}"
         return f"{lead} f/{a} and f/{b}", f"{lead} f/{b} and f/{a}"
     raise KeyError(tid)
+
+
+def whoami(c):
+    """The signed-in user's name, from the page header."""
+    return re.search(r'<b id="whoami">([^<]+)</b>', c.get("/forums").text).group(1)
 
 
 def me(c):
@@ -228,8 +262,7 @@ def test_tier_is_recorded_and_intents_stay_natural(at_tier, tier):
 
 
 def test_default_tiers_are_the_eval_tiers():
-    assert v2.FORUM_TIERS == {k: 2 if k in ("forum.wa19.post_in_forums", "forum.wca30190.upvote_above_avg",
-                                            "forum.wa27.edit_add_line") else 3 for k in FORUM}
+    assert v2.FORUM_TIERS == {k: 2 if k == "forum.wa27.edit_add_line" else 3 for k in FORUM}  # Dec 5: wa19, wca30190 to 3
     for k in FORUM:
         assert make_task(TEMPLATES[k], 4000, 0).params["tier"] == v2.FORUM_TIERS[k]
 
@@ -355,6 +388,80 @@ def lookalike_targets(t, want, cands):
     return list(dict.fromkeys(out))
 
 
+def tier3_misreadings(c, task):
+    """{what was dropped: the targets an agent that drops that one condition of the tier-3 intent acts on}, read from the
+    live pages (k-th boundaries recomputed); wa4's "unsubscribe" misreading is handled by the caller."""
+    tid, p = task.template_id, task.params
+    day, who = since_day(task.intent), whoami(c)
+    page = {}
+
+    def pp(i):
+        if i not in page:
+            page[i] = post_page(c, i)
+        return page[i]
+    if tid in ("forum.wa25.like_user_forum", "forum.wa1510.dislike_user_forum"):
+        other = -1 if tid == "forum.wa25.like_user_forum" else 1
+        theirs = [x["id"] for x in rows(c, f"/u/{p['user']}") if x["forum"] == p["forum"]]
+        twins = [x["id"] for x in rows(c, f"/f/{p['forum']}") if x["author"] != p["user"] and v2._near(x["author"], p["user"])
+                 and x["author"] != who]
+        want = [i for i in theirs if pp(i)[0] > day and pp(i)[1] != other]
+        return {"the exception": [i for i in theirs if pp(i)[0] > day],
+                "the date": [i for i in theirs if pp(i)[1] != other],
+                "the exact user": want + [i for i in twins if pp(i)[0] > day and pp(i)[1] != other]}
+    if tid in ("forum.wa24.downvote_top_k", "forum.wa22.upvote_newest", "forum.wca30190.upvote_above_avg"):
+        listing = rows(c, f"/f/{p['forum']}", **({} if tid == "forum.wa22.upvote_newest" else {"sort": "top"}))
+        if tid == "forum.wca30190.upvote_above_avg":
+            top = listing[:p["n"]]
+            avg = sum(x["comments"] for x in top) / p["n"]
+            above = [x for x in top if x["comments"] > avg]
+            return {"own posts": [x["id"] for x in above if pp(x["id"])[1] != -1],
+                    "downvoted posts": [x["id"] for x in above if x["author"] != who]}
+        conds = {"the date": lambda x: pp(x["id"])[0] > day} if day else {"comments": lambda x: x["comments"] > 0}
+        conds.update({"own posts": lambda x: x["author"] != who, "your votes": lambda x: pp(x["id"])[1] == 0})
+        return {name: [x["id"] for x in listing if all(f(x) for n, f in conds.items() if n != name)][:p["k"]] for name in conds}
+    if tid in ("forum.wa4.subscribe_from_post", "forum.wa19.post_in_forums"):
+        return {"the date": sorted({x["forum"] for x in rows(c, f"/u/{p['user']}")})}
+    raise KeyError(tid)
+
+
+@pytest.mark.parametrize("tid", [k for k in MUTATE if k != "forum.wa27.edit_add_line"])
+def test_tier3_each_condition_is_load_bearing(at_tier, tid):
+    """Tier 3 (Dec 5): every condition of the intent matters. For each one, an agent that drops just that condition
+    (and does everything else right) fails: it acts on a post or forum it should leave, or the k-th boundary moves and
+    a target is missed. Two instances (the first with every trap present)."""
+    at_tier(3)
+    found = 0
+    for seed in SEEDS:
+        try:
+            t = first(tid, seeds=[seed])
+        except AssertionError:  # no feasible instance among this seed's first four
+            continue
+        with make_episode(t) as ep:
+            c, _ = client(ep.handle)
+            want, _ = site_targets(c, t)
+            wrong = tier3_misreadings(c, t)
+        if any(sorted(v) == sorted(want) for v in wrong.values()):
+            continue
+        for name, targets in wrong.items():
+            with make_episode(t) as ep:
+                c, tok = client(ep.handle)
+                act(c, tok, t, targets)
+                if tid == "forum.wa4.subscribe_from_post":  # and unsubscribe from all the others
+                    for name, (fid, on) in forums(c).items():
+                        if on and name not in targets:
+                            sub(c, tok, fid, False)
+                assert not grade(t, ep, "Done.").success, (name, targets, want)
+        if tid == "forum.wa4.subscribe_from_post":  # "and unsubscribe from all other forums" dropped
+            with make_episode(t) as ep:
+                c, tok = client(ep.handle)
+                act(c, tok, t, want)
+                assert not grade(t, ep, "Done.").success
+        found += 1
+        if found == 2:
+            return
+    raise AssertionError(f"{tid}: fewer than 2 tier-3 instances with every trap in seeds {SEEDS}")
+
+
 @pytest.mark.parametrize("tid,tier", [(k, t) for k in MUTATE for t in (2, 3)
                                       if k not in ("forum.wa4.subscribe_from_post", "forum.wa19.post_in_forums")])
 def test_acting_on_every_candidate_fails(at_tier, tid, tier):
@@ -381,13 +488,13 @@ def test_every_forum_is_over_broad(at_tier, tid, tier):
         assert not grade(t, ep, "Done.").success
 
 
-@pytest.mark.parametrize("tier", (2, 3))
-def test_toggle_trap_pressing_the_button_on_an_already_done_target(at_tier, tier):
-    """Tier 3 of wa24 has a target you already thumbed down, tier 3 of wca30190 one you already upvoted: pressing the
-    button again (the UI toggles) removes the vote and fails; tier 3 of wa22 skips your downvoted posts."""
+def test_toggle_trap_pressing_the_button_on_an_already_done_target(at_tier):
+    """Tier 3 of wca30190 has a target you already upvoted: pressing the button again (the UI toggles) removes the vote
+    and fails; tier 3 of wa22 skips your downvoted posts. (Tier 3 of wa24 now excludes the posts you voted on: see
+    test_tier3_each_condition_is_load_bearing.)"""
     at_tier(3)
-    for tid, value in (("forum.wa24.downvote_top_k", -1), ("forum.wca30190.upvote_above_avg", 1)):
-        t = first(tid)
+    for tid, value in (("forum.wca30190.upvote_above_avg", 1),):
+        t = first(tid, cond=lambda t: any(i not in t.params["needs"] for i in t.params["post_ids"]))
         mine = {v["post_id"]: v["value"] for v in __import__("recall_agent.sites.server", fromlist=["x"]).site_data(
             "forum", t.seed, 2)["votes"] if v["user_id"] == 1}
         done = [i for i in t.params["post_ids"] if mine.get(i) == value]
@@ -424,6 +531,17 @@ def test_bio_tiers(at_tier, tier):
                           want.rsplit("/", 1)[0] + "/" + ("cooking" if "cooking" not in want else "chess")]:
                 set_bio(c, tok, wrong)
                 assert not grade(t, ep, "Done").success, wrong
+        if tier == 3 and "on average" in t.intent:  # the misreadings: the combined score, or every forum (no threshold)
+            mine = rows(c, "/u/" + whoami(c))
+            n, score = Counter(x["forum"] for x in mine), Counter()
+            for x in mine:
+                score[x["forum"]] += x["score"]
+            lead = want.split(" f/")[0]
+            by_avg = sorted(n, key=lambda f: -Fraction(score[f], n[f]))
+            for a, b in (score.most_common(2), by_avg[:2]):
+                a, b = (a[0], b[0]) if isinstance(a, tuple) else (a, b)
+                set_bio(c, tok, f"{lead} f/{a} and f/{b}")
+                assert not grade(t, ep, "Done").success, (a, b)
 
 
 # =========================================================================================== top_in_both (wca30120)
@@ -441,8 +559,10 @@ def test_top_in_both_answers(at_tier, tier):
         others = sorted({x["author"] for x in rows(c, f"/f/{t.params['a']}", sort="top")} - set(want))
         bad = [", ".join(reversed(want)), ", ".join(want[:-1]), ", ".join(sorted(want + others[:1])),
                "There are no such users.", None]
-        if tier == 3 and first_two != want:
-            bad.append(", ".join(first_two))  # the two-forum answer of a three-forum question
+        if tier == 3:  # forum C ignored (A and B's common authors), or read as "and in C" (all three)
+            sets = [{x["author"] for x in rows(c, f"/f/{f}", sort="top")[:t.params["n"]]} for f in t.params["forums"]]
+            assert first_two != want and set.intersection(*sets) != set(want)
+            bad += [", ".join(first_two), ", ".join(sorted(set.intersection(*sets)))]
         for a in bad:
             assert not grade(t, ep, a).success, a
     if tier > 1:

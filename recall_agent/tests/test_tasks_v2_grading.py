@@ -112,7 +112,10 @@ def test_library_on_frozen_seeds_shares_only_the_verification_slots():
             for x in lib:
                 if x.template_id != t.template_id:
                     shared = _leak_keys(t.params, t.site) & _leak_keys(x.sibling_params, x.site)
-                    assert {k[1] for k in shared} <= {"verifications"}, (t.task_id, x.template_id, shared)
+                    # Library cards come from another seed's DB, where a row id names a different row (forge issues
+                    # are random per seed): shared row ids are coincidence. Codes, answers and messages must never match.
+                    assert not {k for k in shared if k[0] in ("code", "answer") or k[1] == "messages"}, (
+                        t.task_id, x.template_id, shared)
 
 
 # ------------------------------------------------------------------------------------------- 6. dedup + shortfall
@@ -417,7 +420,8 @@ def test_set_answers_validate_every_entry():
 def test_connect_wording_and_distractor():
     for tid in ("network.real_networkin10.connect_n", "network.real_networkin6.invite_role_city",
                 "network.chore.role_outreach", "network.chore.cofounders"):
-        assert "(sent or received)" in TEMPLATES[tid].intent, tid
+        # invite_role_city renders the clause through its {busy} slot below tier 3 (tier 3 accepts incoming invitations)
+        assert "(sent or received)" in TEMPLATES[tid].intent.replace("{busy}", v2.SKIP_BUSY[len("except "):]), tid
     t = TEMPLATES["network.real_networkin10.connect_n"]
     assert t.intent.startswith("Send new connection requests to {n} people who work at {company}")
     for seed in range(1, 11):
@@ -578,7 +582,8 @@ BENCH_FINGERPRINT = {"2026-12-04.2": "093c669bd558d0de", "2026-12-04.3": "093c66
                      "2026-12-04.8": "450d74efeb8fba6d",
                      "2026-12-04.9": "450d74efeb8fba6d",
                      "2026-12-04.10": "d9163b1601b4f307",
-                     "2026-12-05.1": "d9163b1601b4f307"}  # 12-05.1: grading only (nothing-to-do instances graded on the outcome: done + no write)  # .10: difficulty tiers 1-3 on all 40 templates (default eval tier 2 or 3; tier 1 byte-identical)  # .9: network verify notice reverted to unquoted (owner rule: no easing site changes)  # .8: grading only (network: verified-as-check, none exceed)  # .7: grading only (shop3 fixes: bracket breakdowns, read-quantifiers, more infeasible phrasings)  # .6: infeasible phrasing + network verify notice quoted  # .5: grading only (set grader: "the others", counts)  # .4: audit fixes (wa24, wa280 wording; wa298 owner grading)
+                     "2026-12-05.1": "d9163b1601b4f307",
+                     "2026-12-05.2": "c31c763c3feafa30"}  # 12-05.2: harder tier 3 for the 19 saturated templates (tiers 1-2 byte-identical; forum wa19/wca30190 default tier 3)  # 12-05.1: grading only (nothing-to-do instances graded on the outcome: done + no write)  # .10: difficulty tiers 1-3 on all 40 templates (default eval tier 2 or 3; tier 1 byte-identical)  # .9: network verify notice reverted to unquoted (owner rule: no easing site changes)  # .8: grading only (network: verified-as-check, none exceed)  # .7: grading only (shop3 fixes: bracket breakdowns, read-quantifiers, more infeasible phrasings)  # .6: infeasible phrasing + network verify notice quoted  # .5: grading only (set grader: "the others", counts)  # .4: audit fixes (wa24, wa280 wording; wa298 owner grading)
 
 
 def test_bench_rev_pins_generation():

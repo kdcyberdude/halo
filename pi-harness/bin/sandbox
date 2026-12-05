@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""sandbox: run a command under a Landlock policy (Linux >= 6.7, ABI 4; no root, no namespaces), so pi's bash reaches
+only its own episode. The RecallBench pi harness wraps every bash command in it (extension/halo.ts).
+
+  HALO_SANDBOX='{"ro": [paths], "rw": [paths], "connect": [tcp ports]}' sandbox CMD ARGS...
+  sandbox --probe        print "landlock" when the policy can be enforced here, else "none"
+
+Policy: files are readable/executable only under `ro` and `rw`, writable only under `rw` (the episode's own folder);
+everything else (other episodes' folders, the repo and its .env, /proc, so no `ps`) is denied. TCP connect is allowed
+only to the listed ports (the episode's sites and the harness API); the browser's debugging port, the recall daemon and
+other episodes' sites are unreachable. TCP bind is denied. Without Landlock (macOS, older kernels) the command runs
+unrestricted. HALO_SANDBOX is removed from the environment before the command starts.
+"""
+import ctypes
+import json
+import os
+import sys
+
+SYS_CREATE, SYS_ADD, SYS_RESTRICT = 444, 445, 446  # same numbers on x86_64 and aarch64
+PR_SET_NO_NEW_PRIVS = 38
+RULE_PATH_BENEATH, RULE_NET_PORT = 1, 2
+FS = {"execute": 1 << 0, "write_file": 1 << 1, "read_file": 1 << 2, "read_dir": 1 << 3, "remove_dir": 1 << 4,
+      "remove_file": 1 << 5, "make_char": 1 << 6, "make_dir": 1 << 7, "make_reg": 1 << 8, "make_sock": 1 << 9,
+      "make_fifo": 1 << 10, "make_block": 1 << 11, "make_sym": 1 << 12, "refer": 1 << 13, "truncate": 1 << 14}
+NET_BIND, NET_CONNECT = 1 << 0, 1 << 1
+READ = FS["execute"] | FS["read_file"] | FS["read_dir"]
+ALL_FS = sum(FS.values())
+
+
+class RulesetAttr(ctypes.Structure):
+    _fields_ = [("handled_access_fs", ctypes.c_uint64), ("handled_access_net", ctypes.c_uint64)]
+
+
+class PathBeneath(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+
+class NetPort(ctypes.Structure):
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
+
+
+def _libc():
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def abi() -> int:
+    if not sys.platform.startswith("linux"):
+        return 0
+    try:
+        return max(0, _libc().syscall(SYS_CREATE, None, ctypes.c_size_t(0), ctypes.c_uint32(1)))
+    except Exception:
+        return 0
+
+
+def enforce(spec: dict) -> None:
+    libc = _libc()
+    attr = RulesetAttr(ALL_FS, NET_BIND | NET_CONNECT)
+    rfd = libc.syscall(SYS_CREATE, ctypes.byref(attr), ctypes.c_size_t(ctypes.sizeof(attr)), ctypes.c_uint32(0))
+    if rfd < 0:
+        raise OSError(ctypes.get_errno(), "landlock_create_ruleset")
+    for paths, access in ((spec.get("ro") or [], READ), (spec.get("rw") or [], ALL_FS)):
+        for p in paths:
+            try:
+                fd = os.open(p, os.O_PATH | os.O_CLOEXEC)
+            except OSError:
+                continue  # a listed path that does not exist here
+            a = access if os.path.isdir(p) else access & (FS["execute"] | FS["read_file"] | FS["write_file"] | FS["truncate"])
+            rule = PathBeneath(a, fd)
+            if libc.syscall(SYS_ADD, rfd, RULE_PATH_BENEATH, ctypes.byref(rule), ctypes.c_uint32(0)) < 0:
+                raise OSError(ctypes.get_errno(), f"landlock_add_rule {p}")
+            os.close(fd)
+    for port in spec.get("connect") or []:
+        rule = NetPort(NET_CONNECT, int(port))
+        if libc.syscall(SYS_ADD, rfd, RULE_NET_PORT, ctypes.byref(rule), ctypes.c_uint32(0)) < 0:
+            raise OSError(ctypes.get_errno(), f"landlock_add_rule port {port}")
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(NO_NEW_PRIVS)")
+    if libc.syscall(SYS_RESTRICT, rfd, ctypes.c_uint32(0)) != 0:
+        raise OSError(ctypes.get_errno(), "landlock_restrict_self")
+    os.close(rfd)
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["--probe"]:
+        print("landlock" if abi() >= 4 else "none")
+        return 0
+    if not argv:
+        print(__doc__.strip())
+        return 2
+    spec = json.loads(os.environ.pop("HALO_SANDBOX", "") or "{}")
+    if spec and abi() >= 4:
+        enforce(spec)
+    os.execvp(argv[0], argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

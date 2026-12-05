@@ -1,0 +1,24 @@
+[project]
+name = "recall-demo-bridge"
+version = "0.1.0"
+description = "Local bridge between the Recall Agent extension and an OpenAI-compatible model"
+requires-python = ">=3.11"
+dependencies = [
+  "recall-agent",
+  "fastapi",
+  "uvicorn[standard]",
+  "openai",
+]
+
+[dependency-groups]
+dev = ["pytest", "playwright"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+recall-agent = { path = "../../recall_agent", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

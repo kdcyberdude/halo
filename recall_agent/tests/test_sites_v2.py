@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 from recall_agent.sites.server import start_site
 from recall_agent.tasks import TEMPLATES, grade, make_episode
 from recall_agent.tasks.oracle import run
-from recall_agent.tasks.v2 import ENDPOINTS, V2
+from recall_agent.tasks.v2 import ENDPOINTS, TIER3_ONLY_ENDPOINTS, V2
 from test_tasks_v2 import first, touch_distractor
 
 SEEDS = (1, 2, 3)
@@ -53,7 +53,8 @@ def test_v2_oracle_succeeds_then_distractor_fails(browser, tid, seed):
         answer, hits = _oracle(browser, ep, task)
         res = grade(task, ep.handles, answer)
         assert res.success, f"{task.intent} -> {res.detail}"
-        assert hits == ENDPOINTS[tid], hits
+        # an endpoint only tier 3 uses (TIER3_ONLY_ENDPOINTS) is not hit at lower tiers
+        assert hits == ENDPOINTS[tid] - (set() if task.params.get("tier") == 3 else TIER3_ONLY_ENDPOINTS.get(tid, set())), hits
         touch_distractor(ep, task)
         res = grade(task, ep.handles, answer)
         assert not res.success and "collateral=[]" not in res.detail, res.detail
