@@ -1,7 +1,17 @@
-<h1>{{ p.title }}</h1><p class="muted">in <a href="/f/{{ p.forum }}">f/{{ p.forum }}</a> by <a href="/u/{{ p.author }}">{{ p.author }}</a> · {{ p.created }}</p>
+<h1>{% if site.v3 and flair %}<span class="flair" id="post-flair">[{{ flair }}]</span> {% endif %}{{ p.title }}</h1><p class="muted">in <a href="/f/{{ p.forum }}">f/{{ p.forum }}</a> by <a href="/u/{{ p.author }}">{{ p.author }}</a>{% if site.v3 and author_flair %} <span class="user-flair" id="author-flair">[{{ author_flair }}]</span>{% endif %} · {{ p.created }}</p>{% if site.v3 %}
+{% if p.pinned %}<p class="tag" id="pinned">Announcement {{ p.pinned }} of f/{{ p.forum }}</p>{% endif %}{% if p.status == 'removed' %}<p class="card" id="removed-box">Removed by the moderators{% if removal_reason %}: {{ removal_reason }}{% endif %}</p>{% elif p.status == 'approved' %}<p class="muted" id="approved-box">Approved by the moderators</p>{% endif %}{% if p.locked %}<p class="tag" id="locked">Locked: new comments are limited to moderators.</p>{% endif %}{% endif %}
 <p><button id="upvote" onclick="vote(1)" aria-pressed="{{ 'true' if vote == 1 else 'false' }}">▲ Upvote</button> <b id="score">{{ p.score }}</b>
 <button id="downvote" onclick="vote(-1)" aria-pressed="{{ 'true' if vote == -1 else 'false' }}">▼ Downvote</button></p>
-<div class="card" id="post-body" style="white-space:pre-line">{{ p.body }}</div>{% if p.author_id == me.id %}<a href="/posts/{{ p.id }}/edit" id="edit-link">Edit</a>{% endif %}
+<div class="card" id="post-body" style="white-space:pre-line">{{ p.body }}</div>{% if p.image %}<p><img id="post-image" src="{{ p.image }}" alt="{{ 'Video clip' if p.image.endswith('.gif') else 'Photo' }} attached to this post"></p>{% endif %}{% if p.author_id == me.id %}<a href="/posts/{{ p.id }}/edit" id="edit-link">Edit</a>{% endif %}{% if site.v3 and mod %}
+<div class="card" id="mod-tools"><b>Moderation</b> · status: <span id="mod-status">{{ p.status }}</span><br>
+<label>Removal reason <select id="mod-reason">{% for x in reasons %}<option value="{{ x.id }}">{{ x.title }}</option>{% endfor %}</select></label>
+<button id="mod-remove" onclick="api('/api/mod/posts/{{ p.id }}/remove',{reason_id:Number(document.getElementById('mod-reason').value)})">Remove</button>
+<button id="mod-approve" onclick="api('/api/mod/posts/{{ p.id }}/approve',{})">Approve</button><br>
+<label>Post flair <select id="flair-select"><option value="">No flair</option>{% for x in flairs %}<option value="{{ x.id }}"{{ ' selected' if x.id == p.flair_id }}>{{ x.name }}</option>{% endfor %}</select></label>
+<button id="flair-save" onclick="api('/api/mod/posts/{{ p.id }}/flair',{flair_id:document.getElementById('flair-select').value?Number(document.getElementById('flair-select').value):null})">Set flair</button><br>
+<label>Announcement <select id="pin-slot"><option value="0"{{ ' selected' if not p.pinned }}>Not pinned</option><option value="1"{{ ' selected' if p.pinned == 1 }}>Slot 1 (top)</option><option value="2"{{ ' selected' if p.pinned == 2 }}>Slot 2</option></select></label>
+<button id="pin-btn" onclick="api('/api/mod/posts/{{ p.id }}/pin',{slot:Number(document.getElementById('pin-slot').value)})">Save announcement</button>
+<button id="lock-btn" onclick="api('/api/mod/posts/{{ p.id }}/lock',{locked:this.textContent==='Lock'}).then(j=>{if(j)this.textContent=j.locked?'Unlock':'Lock'})">{{ 'Unlock' if p.locked else 'Lock' }}</button></div>{% endif %}
 <script>let myVote={{ vote }};async function vote(d){const j=await api('/api/posts/{{ p.id }}/vote',{direction:myVote===d?0:d});
 if(j){myVote=j.vote;document.getElementById('score').textContent=j.score;
 document.getElementById('upvote').setAttribute('aria-pressed',String(myVote===1));document.getElementById('downvote').setAttribute('aria-pressed',String(myVote===-1));}}</script>

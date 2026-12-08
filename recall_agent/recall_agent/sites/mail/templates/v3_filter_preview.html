@@ -1,0 +1,15 @@
+{% extends "v3_base.html" %}{% block title %}Filter preview{% endblock %}
+{% block main %}<h1>{{ 'Edit filter' if f else 'Create a filter' }}: step 2 of 2</h1>
+<p id="filter-matches">{{ n_hits }} conversations match these criteria ({{ n_live }} of them in Inbox or Archive).</p>
+<table id="messages"><tr><th>From</th><th>Subject</th><th>Folder</th><th>Date</th></tr>{% for m in hits %}<tr><td>{{ m.sender_name }} &lt;{{ m.sender_email }}&gt;</td><td><a href="/m/{{ m.id }}">{{ m.subject }}</a></td><td>{{ m.folder }}</td><td>{{ m.received[:10] }}</td></tr>{% endfor %}</table>
+{% if n_hits > hits|length %}<p class="muted">… and {{ n_hits - hits|length }} more.</p>{% endif %}
+<p><a href="/settings/filters/new{% if f %}?id={{ f.id }}{% endif %}">« Change the criteria</a></p>
+<form method="post" action="/settings/filters{% if f %}/{{ f.id }}{% endif %}" id="filter-actions"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="token" value="{{ token }}">
+{% if f %}<input type="hidden" name="version" value="{{ f.version }}">{% endif %}
+{% for k, v in crit.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<label><input type="checkbox" name="skip_inbox" value="1" id="a-skip"{% if f and f.skip_inbox %} checked{% endif %}> Skip the Inbox (Archive it)</label>
+<label><input type="checkbox" name="mark_read" value="1" id="a-read"{% if f and f.mark_read %} checked{% endif %}> Mark as read</label>
+<label><input type="checkbox" name="star" value="1" id="a-star"{% if f and f.star %} checked{% endif %}> Star it</label>
+<label>Apply the label: <select name="label_id" id="a-label"><option value="">(none)</option>{% for l in all_labels %}<option value="{{ l.id }}"{% if f and f.label_id == l.id %} selected{% endif %}>{{ l.name }}</option>{% endfor %}</select> or a new label: <input name="new_label" id="a-new-label" placeholder="New label"></label>
+<label><input type="checkbox" name="apply_existing" value="1" id="a-apply"> Also apply filter to the {{ n_live }} matching conversations in Inbox and Archive</label>
+<button type="submit" id="save-filter">{{ 'Update filter' if f else 'Create filter' }}</button></form>{% endblock %}

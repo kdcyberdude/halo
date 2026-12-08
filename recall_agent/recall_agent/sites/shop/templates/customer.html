@@ -1,4 +1,4 @@
 {% extends "layout.html" %}{% block title %}{{ cu.name }}{% endblock %}
-{% block content %}<h1>{{ cu.name }}</h1><p><span id="customer-email">{{ cu.email }}</span> · {{ cu.city }} · group {{ cu.grp }}</p>
+{% block content %}<h1>{{ cu.name }}</h1><p><span id="customer-email">{{ cu.email }}</span> · {{ cu.city }} · group {{ cu.grp }}{% if site.v3 %} · customer since <span id="customer-since">{{ cu.created }}</span> · <a href="/admin/customers/{{ cu.id }}/edit" id="edit-customer">Edit</a> · <a href="/admin/customers/{{ cu.id }}/merge" id="merge-customer">Merge into another account</a>{% endif %}</p>
 <h2>Orders (<span id="order-count">{{ orders|length }}</span>)</h2><table><tr><th>Order</th><th>Date</th><th>Status</th><th>Total</th></tr>
 {% for o in orders %}<tr><td><a href="/admin/orders/{{ o.id }}">#{{ o.id }}</a></td><td>{{ o.created }}</td><td>{{ o.status }}</td><td>${{ '%.2f'|format(o.total) }}</td></tr>{% endfor %}</table>{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "v3_base.html" %}{% block title %}Search help{% endblock %}
+{% block main %}<h1>Search operators</h1><p>Search looks through All Mail (not Spam or Trash) unless you use <code>in:</code>.</p><ul>
+<li><code>from:alice</code>, <code>to:bob@x.com</code>, <code>subject:invoice</code> — text contained in that field</li>
+<li><code>label:Receipts</code> (spaces as dashes or in quotes), <code>category:finance</code>, <code>list:"Garden Notes"</code></li>
+<li><code>in:inbox</code>, <code>in:archive</code>, <code>in:trash</code>, <code>in:spam</code>, <code>in:sent</code>, <code>in:anywhere</code></li>
+<li><code>is:unread</code>, <code>is:read</code>, <code>is:starred</code>, <code>has:attachment</code>, <code>has:userlabels</code>, <code>has:nouserlabels</code>, <code>filename:pdf</code></li>
+<li><code>before:2026/11/01</code>, <code>after:2026/10/01</code> (received date)</li><li>Put <code>-</code> in front to exclude: <code>-is:starred</code>. Other words match sender, subject or body.</li></ul>{% endblock %}

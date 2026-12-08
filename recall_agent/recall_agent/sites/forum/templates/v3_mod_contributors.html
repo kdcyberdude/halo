@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Wiki contributors · f/{{ forum.name }}{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/mod">Mod tools</a></p><h1>Wiki contributors · f/{{ forum.name }}</h1>
+<table id="contributors"><tr><th>Member</th><th>Added</th></tr>{% for x in rows %}<tr><td><a href="/u/{{ x.username }}">{{ x.username }}</a></td><td>{{ x.added }}</td></tr>{% else %}<tr><td colspan="2">None yet.</td></tr>{% endfor %}</table>
+<form method="post" action="/f/{{ forum.name }}/mod/wiki-contributors" id="contrib-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><label>Username <input name="username" id="contrib-username"></label><button type="submit" id="contrib-add">Add contributor</button></form>{% endblock %}

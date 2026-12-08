@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}User flair · f/{{ forum.name }}{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/mod">Mod tools</a></p><h1>User flair · f/{{ forum.name }}</h1>
+<table id="user-flairs"><tr><th>Member</th><th>Flair</th></tr>{% for x in rows %}<tr><td><a href="/u/{{ x.username }}">{{ x.username }}</a></td><td>{{ x.text }}</td></tr>{% else %}<tr><td colspan="2">No user flair yet.</td></tr>{% endfor %}</table>
+<h2>Set a member's flair</h2><p class="muted">Leave the text empty to remove a member's flair.</p><label>Username <input id="uflair-username"></label><label>Flair text <input id="uflair-text"></label>
+<button id="uflair-save" onclick="api('/api/mod/forums/{{ forum.id }}/user-flair',{username:document.getElementById('uflair-username').value,text:document.getElementById('uflair-text').value})">Save flair</button>
+<h2>Post flairs</h2><ul id="post-flairs">{% for x in post_flairs %}<li>{{ x.name }}</li>{% endfor %}</ul>{% endblock %}

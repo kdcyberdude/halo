@@ -45,7 +45,12 @@ def _seeded(site: str, seed: int, version: int = 0) -> tuple[dict, str]:
             data = mod.extend(seed, data)
         if version >= 2 and hasattr(mod, "extend_v2"):
             data, schema = mod.extend_v2(seed, data), schema + mod.SCHEMA_V2
-        path = f"{_TMP}/{site}_{seed}{f'_v{version}' if version else ''}_template.sqlite"
+        if version >= 3 and hasattr(mod, "extend_v3"):  # v3 (hard pool): v2 data plus the site's optional v3 rows
+            data, schema = mod.extend_v3(seed, data), schema + getattr(mod, "SCHEMA_V3", "")
+        if version >= 4:  # hard set: v3 data plus the site's hard rows and tables (sites/<site>/hard.py)
+            hmod = importlib.import_module(f"recall_agent.sites.{site}.hard")
+            data, schema = hmod.extend(seed, data), schema + hmod.SCHEMA
+        path =f"{_TMP}/{site}_{seed}{f'_v{version}' if version else ''}_template.sqlite"
         write_db(path, schema, data)
         _seed_cache[key] = (data, path)
         return _seed_cache[key]

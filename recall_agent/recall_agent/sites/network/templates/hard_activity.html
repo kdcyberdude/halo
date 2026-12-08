@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}{{ ct.name }} · Activity{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><p><a href="/contacts/{{ ct.id }}">« {{ ct.name }}</a></p><h1>Activity: {{ ct.name }}</h1>
+<p class="muted">{{ ct.company }} · {{ ct.email }}</p>
+<form method="post" action="/contacts/{{ ct.id }}/activity" id="activity-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Type <select name="kind" id="activity-kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
+<label>Due <input name="due" type="date" id="activity-due"></label> <label>Note <input name="note" size="30" id="activity-note"></label>
+<button type="submit">Log activity</button></form>
+<table><tr><th>Due</th><th>Type</th><th>Note</th><th>Logged</th></tr>{% for x in rows %}<tr class="activity"><td>{{ x.due }}</td><td>{{ x.kind }}</td><td>{{ x.note }}</td><td>{{ x.created }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No activity yet.</td></tr>{% endfor %}</table>{% endblock %}

@@ -67,7 +67,7 @@ def done_keys(path) -> set[tuple]:
 
 
 def job_key(task, cond: str, k: int, harness: str = "python", screenshots: bool = False) -> tuple:
-    return task.task_id, cond, k, bench_rev(task.version), harness_rev(harness, screenshots)
+    return task.task_id, cond, k, bench_rev(task.version), harness_rev(harness, screenshots, live_recall=True)
 
 
 class _ExtraBody:
@@ -83,14 +83,14 @@ class _ExtraBody:
 
 
 def jobs_for(args) -> list[tuple]:
-    conds = ["cold", "warm"] if args.condition == "both" else [args.condition]
     tmpl = [t for t in args.templates.split(",") if t] if args.templates else []
     pairs = []
+    version = getattr(args, "version", 3)
     for seed in parse_seeds(args.seeds):
-        for task in generate("train", seed, version=None if getattr(args, "version", -1) < 0 else args.version):
+        for task in generate("train", seed, version=None if version < 0 else version):
             assert_train(task.template_id, task.split)
             if not tmpl or any(task.template_id.startswith(p) for p in tmpl):
-                pairs += [(task, c) for c in conds]
+                pairs.append((task, "task"))
     random.Random(args.shuffle_seed).shuffle(pairs)  # --limit then spreads over templates; a task's samples stay together
     jobs = [(t, c, k) for t, c in pairs for k in range(args.samples)]
     return jobs[: args.limit] if args.limit else jobs
@@ -129,7 +129,7 @@ async def collect(args) -> list[dict]:
                              max_turns=args.max_turns, episode_timeout=args.episode_timeout,
                              harness=harness, base_url=base_url, api_key_env=key_env,  # these four: --harness pi
                              extra_body=json.loads(args.extra_body) if harness == "pi" and args.extra_body else None,
-                             pi_screenshots=shots)
+                             pi_screenshots=shots, live_recall=True)
         async with sem:
             if spent >= args.budget:
                 return
@@ -164,20 +164,19 @@ def main(argv=None):
     p.add_argument("--teacher", required=True, help=f"alias ({', '.join(TEACHERS)}) or a raw model id with --provider")
     p.add_argument("--provider", default="nebius", choices=list(PROVIDERS))
     p.add_argument("--seeds", default="100-199", help="task seeds, e.g. 100-199 or 100,105-110 (train split only)")
-    p.add_argument("--condition", default="both", choices=["cold", "warm", "both"])
-    p.add_argument("--samples", type=int, default=1, help="episodes per (task, condition); >=2 for GRPO groups")
+    p.add_argument("--samples", type=int, default=1, help="episodes per task; >=2 for GRPO groups")
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--templates", default="", help="comma-separated template id prefixes to keep")
     p.add_argument("--limit", type=int, default=0, help="at most N episodes (after a seeded shuffle)")
     p.add_argument("--shuffle-seed", type=int, default=0)
     p.add_argument("--concurrency", type=int, default=8)
     p.add_argument("--max-turns", type=int, default=0, help="0 = each task's turn budget, as in the eval")
-    p.add_argument("--version", type=int, default=-1, help="task version: 0, 1, or -1 for all")
+    p.add_argument("--version", type=int, default=3, help="task version (default 3; -1 for all)")
     p.add_argument("--episode-timeout", type=float, default=600)
     p.add_argument("--budget", type=float, default=5.0, help="stop starting episodes after this many USD (est.)")
     p.add_argument("--extra-body", default="", help="JSON merged into every request, e.g. provider thinking switches")
     p.add_argument("--tag", default="", help="suffix for the output file (data/raw/<teacher>_<tag>.jsonl)")
-    p.add_argument("--harness", default="python", choices=["python", "pi"], help="agent loop, as eval --harness "
+    p.add_argument("--harness", default="pi", choices=["python", "pi"], help="agent loop, as eval --harness "
                    "(pi: --extra-body goes into pi's samplingParams, merged into every request body)")
     asyncio.run(collect(p.parse_args(argv)))
 

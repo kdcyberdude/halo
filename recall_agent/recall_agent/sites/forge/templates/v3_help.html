@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Help{% endblock %}
+{% block content %}{% if title %}<h1>{{ title }}</h1><div class="card" id="help-body" style="white-space:pre-wrap">{{ body }}</div>{% else %}<h1>Help</h1><ul><li><a href="/help/token-policy">Project access tokens: review policy</a></li></ul>{% endif %}{% endblock %}

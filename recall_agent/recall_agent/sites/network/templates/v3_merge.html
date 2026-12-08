@@ -1,0 +1,11 @@
+{% extends "layout.html" %}{% block title %}Merge contacts{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Merge contacts</h1><p>The second contact is merged into the first (kept) contact and then deleted. The kept contact keeps its phone and tag.</p>
+<form method="post" action="/contacts/merge" id="merge-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="merge_token" value="{{ tok }}">
+<input type="hidden" name="primary" value="{{ a.id }}"><input type="hidden" name="secondary" value="{{ b.id }}">
+<table><tr><th></th><th>Keep (#{{ a.id }})</th><th>Merge and delete (#{{ b.id }})</th></tr>
+<tr><th>Name</th><td>{{ a.name }}</td><td>{{ b.name }}</td></tr><tr><th>Company</th><td>{{ a.company }}</td><td>{{ b.company }}</td></tr>
+<tr><th>Phone</th><td>{{ a.phone }}</td><td>{{ b.phone }}</td></tr><tr><th>Added</th><td>{{ a.added }}</td><td>{{ b.added }}</td></tr>
+<tr><th>Email</th><td><label><input type="radio" name="email" value="primary" id="email-primary" checked> {{ a.email }}{% if a.bounced %} (bounced){% endif %}</label></td>
+<td><label><input type="radio" name="email" value="secondary" id="email-secondary"> {{ b.email }}{% if b.bounced %} (bounced){% endif %}</label></td></tr></table>
+<p><a href="/contacts/{{ b.id }}/merge?secondary={{ a.id }}" id="swap">Keep #{{ b.id }} instead</a></p>
+<button type="submit" id="merge-btn">Merge contacts</button></form>{% endblock %}

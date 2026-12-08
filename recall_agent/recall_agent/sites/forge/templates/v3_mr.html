@@ -1,0 +1,23 @@
+{% extends "layout.html" %}{% block title %}{{ mr.title }} (!{{ mr.iid }}){% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>{{ mr.title }} <span class="muted">!{{ mr.iid }}</span></h1>
+<p>Status: <b id="mr-state">{{ mr.state }}</b>{% if mr.draft %} · <b id="draft">Draft</b>{% endif %} · <a href="/users/{{ mr.author_id }}" id="mr-author">{{ mr.author }}</a> wants to merge <code>{{ mr.source_branch }}</code> into <code id="target-branch">{{ mr.target_branch }}</code> · opened {{ mr.created }}</p>
+<p>Head commit: <code id="head-sha" title="{{ mr.head_sha }}">{{ mr.head_sha[:8] }}</code>{% if mr.has_conflicts %} · <b id="conflicts">Merge conflicts: the author has to rebase</b>{% endif %}</p>
+<input type="hidden" id="lock-version" value="{{ mr.lock_version }}">
+<div class="card" id="pipeline">Pipeline: {% if pl %}<a href="/projects/{{ p.id }}/pipelines/{{ pl.id }}">#{{ pl.id }}</a> <b id="pipeline-status">{{ pl.status }}</b> for <code>{{ pl.sha[:8] }}</code>{% else %}none{% endif %}</div>
+<div class="card" id="approvals"><b>Approvals</b>{% for a in approvals %}<br><span class="approval">{{ a.name }} (@{{ a.username }}): {% if a.sha == mr.head_sha %}approved the latest commit{% else %}approved <code>{{ a.sha[:8] }}</code>, before newer commits were pushed (approval reset){% endif %}</span>{% else %}<br>No approvals yet.{% endfor %}
+{% if mr.state == 'opened' %}<br><button id="approve-btn" data-sha="{{ mr.head_sha }}" onclick="approve(this)">{{ 'Revoke approval' if approved_head else 'Approve' }}</button>{% endif %}</div>
+<div class="card" id="reviewers-box"><b>Reviewers</b>: <span id="reviewers">{{ reviewers|join(', ') or 'None' }}</span>
+<div id="reviewer-picker">{% for u in team %}<label style="display:inline;margin-right:8px"><input type="checkbox" class="reviewer" value="{{ u }}" id="reviewer-{{ u }}"{{ ' checked' if u in reviewers }}> {{ u }}</label>{% endfor %}</div>
+<button id="save-reviewers" onclick="saveReviewers()">Save reviewers</button></div>
+<div class="card" id="changes"><b>Changes</b>{% for f in files %}<br><code class="file">{{ f }}</code>{% endfor %}</div>
+<h2>Threads</h2>{% for t in threads %}<div class="card thread"><b>{{ t.username }}</b>: {{ t.body }} <span class="muted">· {{ 'resolved' if t.resolved else 'unresolved' }}</span></div>{% else %}<p>No threads.</p>{% endfor %}
+{% if mr.state == 'opened' %}<p><button id="merge-btn" data-sha="{{ mr.head_sha }}" onclick="merge(this)">Merge</button></p>{% endif %}
+<script>async function merge(b){const j=await api('/api/projects/{{ p.id }}/merge_requests/{{ mr.iid }}/merge',{sha:b.dataset.sha});
+if(j){document.getElementById('mr-state').textContent=j.state;}}
+async function approve(b){const rev=b.textContent==='Revoke approval';
+const j=await api('/api/projects/{{ p.id }}/merge_requests/{{ mr.iid }}/'+(rev?'unapprove':'approve'),rev?{}:{sha:b.dataset.sha});
+if(j){b.textContent=j.approved?'Revoke approval':'Approve';}}
+async function saveReviewers(){const lv=document.getElementById('lock-version');
+const names=[...document.querySelectorAll('input.reviewer:checked')].map(x=>x.value);
+const j=await api('/api/projects/{{ p.id }}/merge_requests/{{ mr.iid }}/reviewers',{reviewer_usernames:names,lock_version:Number(lv.value)});
+if(j){lv.value=j.lock_version;document.getElementById('reviewers').textContent=j.reviewers.join(', ')||'None';}}</script>{% endblock %}

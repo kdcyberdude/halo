@@ -1,0 +1,6 @@
+{% extends "v3_base.html" %}{% block title %}Filters{% endblock %}
+{% block main %}<h1>Filters</h1><p><a href="/settings/filters/new" id="new-filter">Create a new filter</a></p>
+<table id="filters-table"><tr><th>Matches</th><th>Does this</th><th></th></tr>{% for f in rows %}<tr id="filter-{{ f.id }}">
+<td>{% if f.from_q %}from:({{ f.from_q }}) {% endif %}{% if f.to_q %}to:({{ f.to_q }}) {% endif %}{% if f.subject_q %}subject:({{ f.subject_q }}) {% endif %}{% if f.has_words %}{{ f.has_words }}{% endif %}</td>
+<td>{% if f.skip_inbox %}Skip Inbox, {% endif %}{% if f.mark_read %}Mark as read, {% endif %}{% if f.star %}Star it, {% endif %}{% if f.label %}Apply label "{{ f.label }}"{% endif %}</td>
+<td><a href="/settings/filters/new?id={{ f.id }}" aria-label="Edit filter {{ f.id }}">edit</a> <form class="inline" method="post" action="/settings/filters/{{ f.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">delete</button></form></td></tr>{% else %}<tr><td colspan="3">No filters.</td></tr>{% endfor %}</table>{% endblock %}

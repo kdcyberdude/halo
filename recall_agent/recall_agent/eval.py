@@ -1,15 +1,8 @@
 """RecallBench eval: `python -m recall_agent.eval --base-url URL --model NAME --seed S --split test`.
 
-Runs each generated task in a fresh site DB, cold (empty recall store) and/or warm (store preloaded with cards
-recorded from an oracle UI run of a sibling instance), grades it, and writes results.jsonl + summary.json.
-v2 warm stores are "lived-in": they also hold the cards of every other template of the same split (as a store that
-has seen earlier work would), so the agent has to pick the right card. Each row also carries `par_turns` and
-`fast_success` (solved within par turns): the speed-first headline number. Par is the template's ideal warm plan plus
-one turn for v2 (tasks.v2.IDEAL_TURNS), half the turn budget plus one for v0/v1. fast_success is a warm metric: cold
-rows keep the field, but the summary reports fast_success_rate for warm only. Each row also gets `end`, how the
-episode ended (END_CLASSES), and the summary counts them, and `bench_rev`, the benchmark revision of its task
-(tasks.BENCH_REV; the summary lists the revisions it covers), and `harness_rev`, the harness revision it ran under
-(harness_rev(): system prompt, tools, harness settings).
+Runs each generated task in a fresh site DB with an empty Browser Recall store. The store learns from requests the
+browser makes during that task. The task grader checks the site state and the final reply. Results include task
+success, termination reason, browser and recall usage, tokens, and the benchmark and harness revisions.
 `--mode chain` runs two-step chores instead (chain.py): one instance browsed with an empty store while its traffic is
 recorded, then another instance of the same template with only those recordings; one row per step (chain_id, step).
 `python -m recall_agent.eval summarize results*.jsonl` aggregates mean ± std over seeds.
@@ -38,6 +31,7 @@ from .harness import agent as harness_agent
 from .harness import config as harness_config
 from .harness.agent import run_episode, text_tokens
 from .harness.browser import BrowserPool
+from .harness.recall_client import LIVE_RECALL_VERSION
 from .harness.recorder import RecallStore, Recorder
 from .harness.tools import ToolEnv
 
@@ -47,20 +41,29 @@ METRICS = {"success_rate": "success", "fast_success_rate": "fast_success", "turn
            "model_time_s": "model_time_s"}
 
 
-def harness_rev(harness: str = "python", screenshots: bool = False) -> str:
+def harness_rev(harness: str = "python", screenshots: bool = False, provider: str | None = None,
+                browser: str | None = None, *, live_recall: bool = False) -> str:
     """The harness revision a row ran under: a hash of what shapes the policy's context, the system prompt, the tool
     schemas, the harness settings (harness.config) and harness.agent.HARNESS_VERSION if the harness defines one. Rows
     of different revisions never share a collect resume key or a GRPO group; rows written before it existed read as ""
     (their own bucket). harness "pi" (--harness pi): pi's prompt, tools, settings and version (pi_agent), and whether the
-    screenshot tool is on (--pi-screenshots)."""
+    screenshot tool is on (--pi-screenshots), the browser layer (--pi-browser; default Playwright MCP), and with
+    --provider openai-codex that provider's pi settings."""
     from .harness.tools import TOOLS
 
     if harness == "pi":
         from .harness import pi_agent
-        blob = json.dumps(["pi", pi_agent.pi_settings_dict(screenshots), harness_config.as_dict()], sort_keys=True, default=str)
+        config = {**harness_config.as_dict(), "finish": "assistant-reply-v1"}
+        if live_recall:
+            config = {**config, "live_recall": LIVE_RECALL_VERSION, "task_setup": "single"}
+        blob = json.dumps(["pi", pi_agent.pi_settings_dict(screenshots, provider, browser or pi_agent.DEFAULT_BROWSER),
+                           config], sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
-    blob = json.dumps([harness_agent.SYSTEM_PROMPT, TOOLS, harness_config.as_dict(), getattr(harness_agent, "HARNESS_VERSION", "")],
+    config = {**harness_config.as_dict(), "finish": "assistant-reply-v1"}
+    if live_recall:
+        config = {**config, "live_recall": LIVE_RECALL_VERSION, "task_setup": "single"}
+    blob = json.dumps([harness_agent.SYSTEM_PROMPT, TOOLS, config, getattr(harness_agent, "HARNESS_VERSION", "")],
                       sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
@@ -88,78 +91,24 @@ def _store_name(kind: str, task) -> str:
     return f"{kind}:{next(_STORE_N)}:{task.task_id}"
 
 
-async def record_sibling(task, pool: BrowserPool) -> list:
-    """Warm mode: oracle-run the sibling instance on its own fresh DB and turn its traffic into cards. Returns the cards
-    (recall_backend "python") or [the browser-recall card store the daemon wrote them to] ("browser_recall")."""
-    from .tasks import make_episode, oracle, sibling
-
-    sib = sibling(task)
-    ep = await asyncio.to_thread(make_episode, sib)
-    try:
-        sites = {k: v.base_url for k, v in ep.handles.items()}
-        s = await pool.new_session(ep.handle.login_cookies())
-        if pool.recall_backend == "browser_recall":
-            name = _store_name("rec", sib)
-            m = await pool.recall_session(s, sites=sites, stores=[name], write_store=name)
-            try:
-                await _maybe(oracle.run(sib, s.page, base_url=ep.handle.base_url))
-                await m.record(note=sib.intent)
-            finally:
-                await m.close()
-            out = [name]
-        else:
-            rec = Recorder(sites).attach(s.context)
-            await _maybe(oracle.run(sib, s.page, base_url=ep.handle.base_url))
-            out = await rec.build_cards(note=sib.intent)  # slot-less inference, as in real use
-        await s.close()
-        return out
-    finally:
-        await asyncio.to_thread(ep.close)
-
-
-_LIBRARY: dict[tuple, asyncio.Future] = {}  # (daemon dir or "", task_id of a template's first instance) -> its recording
-
-
-LIBRARY_SEED_OFFSET = 7919  # any fixed offset; seeds in use are < 2000
-
-
-async def record_library(task, pool: BrowserPool) -> list[dict]:
-    """v2 warm mode: cards from one recorded run of every other template of the task's split and version, recorded
-    on another seed (LIBRARY_SEED_OFFSET; each recorded once per process), i.e. what a store that has seen earlier work
-    on these sites holds. Another seed, so a related template's run never performs this task's targets (at the same
-    seed real_otp.verify / otp_batch and wa999 / assign_to_author shared targets in 36 of 350 test tasks)."""
-    from .tasks import generate
-
-    scope = (await pool.recall_daemon()).dir if pool.recall_backend == "browser_recall" else ""  # stores live per daemon
-    out = []
-    for t in generate(task.split, task.seed + LIBRARY_SEED_OFFSET, 1, version=task.version):
-        if t.template_id != task.template_id:
-            if (scope, t.task_id) not in _LIBRARY:
-                _LIBRARY[scope, t.task_id] = asyncio.ensure_future(record_sibling(t, pool))
-            out += await _LIBRARY[scope, t.task_id]
-    return out
-
-
 def par_turns(task) -> int:
-    """Turns a clean warm replay run needs plus one. v2: the template's ideal plan (tasks.v2.IDEAL_TURNS) + 1, set
+    """Turns a clean warm replay run needs plus one. v2/v3: the template's ideal plan (tasks.v2.V2 / V3) + 1, set
     independently of budget_turns; v0/v1: half the budget plus one."""
     from .tasks.v2 import par_turns as v2_par
 
     return v2_par(task.template_id) or getattr(task, "budget_turns", 30) // 2 + 1
 
 
-END_CLASSES = ("success", "collateral", "infeasible_missed", "turn_limit", "wrong_done", "no_done", "error")
+NO_LIMIT_CAP = 400
+END_CLASSES = ("success", "collateral", "infeasible_missed", "turn_limit", "loop", "wrong_answer", "no_answer", "error")
 
 
-_AGENT_ENDS = ("max turns", "no tool call", "episode timeout")  # the agent's own stops; any other error is infrastructure
+_AGENT_ENDS = ("max turns", "no tool call", "episode timeout", "no progress")  # the agent's own stops (no progress: pi's loop
+# guard, pi_agent.looping); any other error is infrastructure
 
 
 def episode_end(row: dict) -> str:
-    """How an episode ended, first match wins: success; error (infrastructure: a failed model call, a timeout or a
-    harness exception, whatever the DB shows); collateral (a write outside the task, v2); infeasible_missed (an infeasible
-    instance not reported, without collateral); turn_limit (out of turns, or pi out of time, without done); wrong_done (done was called, the
-    result is wrong or incomplete); no_done (stopped without done: no tool call for several turns). success stays first
-    so `end` agrees with the success metric (the grader passed it although the run broke off later)."""
+    """Explain a failed grade using the harness stop, collateral changes, and whether a final reply arrived."""
     if row.get("success"):
         return "success"
     err = row.get("error") or ""
@@ -174,9 +123,11 @@ def episode_end(row: dict) -> str:
         return "infeasible_missed"
     if err.startswith(("max turns", "episode timeout")):  # pi: out of wall time, partial episode kept and graded
         return "turn_limit"
-    if (row.get("tool_calls_by_name") or {}).get("done"):
-        return "wrong_done"
-    return "no_done"
+    if err.startswith("no progress"):  # pi stopped a looping agent (pi_agent.looping)
+        return "loop"
+    if row.get("answer") is not None or (row.get("tool_calls_by_name") or {}).get("done"):
+        return "wrong_answer"
+    return "no_answer"
 
 
 async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI, args, *,
@@ -190,6 +141,7 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
     from .tasks import bench_rev, grade, make_episode
 
     t0 = time.monotonic()
+    live_recall = condition == "task" and bool(getattr(args, "live_recall", True))
     row = {"task_id": task.task_id, "bench_rev": bench_rev(task.version), "template_id": task.template_id, "site": task.site, "split": task.split, "tier": task.params.get("tier"),
            "condition": condition, "model": args.model, "seed": task.seed, "success": False, "fast_success": False,
            "par_turns": par_turns(task), "end": "error", "grade_detail": "",
@@ -197,55 +149,56 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
            "answer": None, "n_turns": 0, "n_tool_calls": 0, "tool_calls_by_name": {}, "n_browser_actions": 0,
            "n_replays": 0, "n_replay_failures": 0, "prompt_tokens": 0, "completion_tokens": 0, "wall_time_s": 0.0,
            "model_time_s": 0.0, "tool_time_s": 0.0, "reasoning_tokens": 0, "n_cards_preloaded": 0, "error": None, "harness": harness_config.as_dict(),
-           "harness_rev": harness_rev(getattr(args, "harness", "python"), bool(getattr(args, "pi_screenshots", False))),
-           "trajectory": []}
+           "harness_rev": harness_rev(getattr(args, "harness", "python"), bool(getattr(args, "pi_screenshots", False)),
+                                      getattr(args, "provider", None), getattr(args, "pi_browser", None),
+                                      live_recall=live_recall),
+           "provider": getattr(args, "provider", None) or "openai-compatible",
+           "reasoning_effort": getattr(args, "reasoning_effort", None), "trajectory": []}
     ep = s = rec = env = recall = None
-    chain = condition.startswith("chain")
+    chain = condition in {"chain1", "chain2"}
+    if condition != "task" and not chain:
+        raise ValueError("Use the single task setup")
     daemon = pool.recall_backend == "browser_recall"
-    row["harness"]["recall_backend"] = pool.recall_backend
+    row["harness"].update(recall_backend=pool.recall_backend, no_done=True)
     use_pi = getattr(args, "harness", "python") == "pi"
     if use_pi:  # the agent loop is pi (harness/pi_agent.py); everything around the episode is shared
         from .harness import pi_agent
         row["harness"].update(loop="pi", pi=pi_agent.pi_settings_dict()["settings"], pi_version=pi_agent.pi_version(),
-                              screenshots=bool(getattr(args, "pi_screenshots", False)))
+                              screenshots=bool(getattr(args, "pi_screenshots", False)), sandbox=pi_agent.sandbox_mode(),
+                              browser=pi_agent.browser_layer(getattr(args, "pi_browser", None) or pi_agent.DEFAULT_BROWSER))
     try:
+        if live_recall and not daemon:
+            raise RuntimeError("Live recall requires the browser-recall daemon")
         if daemon:
             stores = list(store or [])
-            if condition == "warm":  # the sibling last: the latest recording of an endpoint wins
-                stores += (await record_library(task, pool) if task.version >= 2 else []) + await record_sibling(task, pool)
         else:
-            if store is not None:
-                row["n_cards_preloaded"] = len(store.all())
             store = RecallStore() if store is None else store
-            if condition == "warm":
-                if task.version >= 2:
-                    store.add(await record_library(task, pool))
-                store.add(await record_sibling(task, pool))  # last: its cards replace the library's for the same endpoint
-                row["n_cards_preloaded"] = len(store.all())
-        t0 = time.monotonic()  # the episode clock starts after the (offline) warm recording
+            row["n_cards_preloaded"] = len(store.all())
+        t0 = time.monotonic()
         ep = await asyncio.to_thread(make_episode, task)
         hs, h = ep.handles, ep.handle
         sites = {k: v.base_url for k, v in hs.items()}
         s = await pool.new_session(h.login_cookies())
         if daemon:
             write = recorded if isinstance(recorded, str) else _store_name("ep", task)
-            recall = await pool.recall_session(s, sites=sites, stores=stores, write_store=write)
+            recall = await pool.recall_session(s, sites=sites, stores=stores, write_store=write,
+                                               live=True if live_recall else None)
+            row["harness"]["live_recall"] = live_recall
             row["n_cards_preloaded"] = len(await recall.cards())
-        if not daemon or recorded is not None:  # the daemon path keeps a Recorder only for chain.recorder_note
+        if not daemon or (recorded is not None and (chain or not live_recall)):
             rec = Recorder(sites).attach(s.context)
         start = h.base_url + task.start_path
         await s.page.goto(start)
-        # Turn budget: warm gets the task's budget; cold (first visit, no recordings) gets 3x, enough to do the task
-        # by browsing once while it is recorded; both chain steps get the cold budget, so the prompt does not tell
-        # them apart. --max-turns N overrides all.
-        mt = (getattr(task, "budget_turns", 30) * 3) if args.max_turns <= 0 else args.max_turns  # same budget with or without recordings (owner: no artificial cold/warm split)
+        # Older templates need time to discover the UI. V3 uses Pi's loop guard and compaction, with a high backstop.
+        no_limit = use_pi and task.version >= 3 and args.max_turns <= 0
+        mt = NO_LIMIT_CAP if no_limit else (getattr(task, "budget_turns", 30) * 3) if args.max_turns <= 0 else args.max_turns
         others = "".join(f" Also open in this task: {k} ({v.base_url})." for k, v in hs.items() if k != task.site)
         prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start} and you are logged in.{others}\n"
                   f"Task: {task.intent}\nYou have at most {mt} turns.")
         env = TimedToolEnv(s, recall if daemon else store, sites)
         if use_pi:  # neutral user message (research/mcp-tool-design.md §5); the limit is in model steps
-            prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start}.{others}\nTask: {task.intent}\n"
-                      f"Limit: {mt} steps. A step is one reply from you; a reply may contain several tool calls.")
+            prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start}.{others}\nTask: {task.intent}"
+                      + ("" if no_limit else f"\nLimit: {mt} steps. A step is one reply from you; a reply may contain several tool calls."))
             keep = getattr(args, "pi_keep_dir", None)
             r = await asyncio.wait_for(
                 pi_agent.run_pi_episode(env, prompt, base_url=args.base_url, model=args.model,
@@ -254,7 +207,10 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
                                         api_key_env=getattr(args, "api_key_env", None) or "OPENAI_API_KEY",
                                         screenshots=bool(getattr(args, "pi_screenshots", False)),
                                         keep_dir=os.path.join(keep, f"{condition}_{task.task_id.replace(':', '_')}") if keep else None,
-                                        extra_body=getattr(args, "extra_body", None) or None, timeout_s=args.episode_timeout),
+                                        extra_body=getattr(args, "extra_body", None) or None, timeout_s=args.episode_timeout,
+                                        provider=getattr(args, "provider", None),
+                                        reasoning_effort=getattr(args, "reasoning_effort", None),
+                                        browser=getattr(args, "pi_browser", None) or pi_agent.DEFAULT_BROWSER),
                 timeout=args.episode_timeout + 120)  # pi stops itself at episode_timeout and keeps the partial run; a backstop
             env.tool_time_s = r["tool_time_s"]  # pi's tool wall time (tools of one step run in parallel), bash included
             r.pop("trailing_no_tool_turns", None)
@@ -268,7 +224,10 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
         row.update(r)
         if not use_pi:  # pi rows carry the server-reported reasoning tokens
             row["reasoning_tokens"] = sum(text_tokens(m.get("reasoning_content") or "") for m in r["trajectory"] if m.get("role") == "assistant")
-        if recorded is None:  # recording is always on; no task slots, as in real use
+        if daemon and live_recall and not chain:
+            await recall.record()
+            row["n_cards_recorded"] = len(await recall.cards())
+        elif recorded is None:
             if daemon:
                 await recall.record(note=task.intent)
             else:
@@ -325,6 +284,8 @@ def summarize(rows: list[dict]) -> dict:
     seeds = sorted({r["seed"] for r in rows})
     res = {"models": sorted({r["model"] for r in rows}), "splits": sorted({r["split"] for r in rows}),
            "bench_revs": sorted({r.get("bench_rev", "") for r in rows}), "seeds": seeds, "n_episodes": len(rows),
+           "sandbox": sorted({(r.get("harness") or {}).get("sandbox") or "n/a" for r in rows}),  # pi's bash sandbox modes
+           "browser": sorted({(r.get("harness") or {}).get("browser") or "n/a" for r in rows}),  # pi's browser layers
            "by_condition": {}}
     for (cond, site), by_seed in sorted(groups.items()):
         per_seed = [_agg(v) for _, v in sorted(by_seed.items())]
@@ -335,8 +296,11 @@ def summarize(rows: list[dict]) -> dict:
             stats[m] = {"mean": round(statistics.fmean(vals), 4) if vals else None,
                         "std": round(statistics.stdev(vals), 4) if len(vals) > 1 else 0.0}
         res["by_condition"].setdefault(cond, {})[site] = stats
+    task = res["by_condition"].get("task", {}).get("all")
     warm = res["by_condition"].get("warm", {}).get("all")
-    if warm:  # the speed-first headline: warm only, never blended with cold
+    if task:
+        res["headline"] = {"condition": "task", "success_rate": task["success_rate"]}
+    elif warm:  # Preserve the headline when summarizing archived rows.
         res["headline"] = {"condition": "warm", "success_rate": warm["success_rate"], "fast_success_rate": warm["fast_success_rate"]}
     if any(r.get("chain_id") for r in rows):  # two-step chores: per-step rows are under by_condition chain1 / chain2
         from .chain import chain_summary
@@ -364,13 +328,21 @@ async def run(args) -> dict:
     from .tasks.generate import generate_with_shortfalls
 
     chain_mode = getattr(args, "mode", "single") == "chain"
+    codex = getattr(args, "provider", None) == "openai-codex"
+    if codex and getattr(args, "pi_screenshots", None) is None:
+        args.pi_screenshots = True  # the Codex models take images
     if getattr(args, "harness", "python") == "pi" and getattr(args, "pi_screenshots", None) is None:
         from .harness import pi_agent  # default: offer the screenshot tool when the server takes images
         args.pi_screenshots = await pi_agent.server_takes_images(args.base_url, args.model,
                                                                 getattr(args, "api_key_env", None) or "OPENAI_API_KEY")
         print(f"pi screenshot tool: {'on' if args.pi_screenshots else 'off (the server takes no images)'}", flush=True)
     version = getattr(args, "version", None)
-    version = (2 if chain_mode else 1) if version is None else version
+    version = (2 if chain_mode else 3) if version is None else version
+    if getattr(args, "harness", "python") == "pi" and version >= 3 and not getattr(args, "allow_unsandboxed", False):
+        from .harness import pi_agent
+        if pi_agent.sandbox_mode() == "none":  # pi's bash could read the sites' DBs, the repo and the Codex login
+            raise SystemExit("pi's bash has no sandbox here (bin/sandbox --probe: none; Landlock or root needed): "
+                             "RecallBench v3 refuses to run unsandboxed; pass --allow-unsandboxed to run anyway")
     if chain_mode and version != 2:
         raise SystemExit("--mode chain runs RecallBench v2 templates only (--version 2)")
     tasks, shortfalls = generate_with_shortfalls(args.split, args.seed, args.n_per_template,
@@ -384,7 +356,6 @@ async def run(args) -> dict:
         tasks = chain.chain_tasks(tasks)  # step 2 of every chain is a feasible instance
     if args.limit:
         tasks = tasks[: args.limit]
-    conds = ["cold", "warm"] if args.condition == "both" else [args.condition]
     out = Path(args.out or f"runs/eval_{args.model.replace('/', '_')}_{args.split}_s{args.seed}" + ("_chain" if chain_mode else ""))
     out.mkdir(parents=True, exist_ok=True)
     kept = chain.complete_rows(out / "results.jsonl") if chain_mode and getattr(args, "resume", False) else []
@@ -395,19 +366,22 @@ async def run(args) -> dict:
         tmp.write_text("".join(json.dumps(r) + "\n" for r in kept))
         os.replace(tmp, out / "results.jsonl")
         print(f"resume: kept {len(done)} complete chains, {len(tasks)} to run", flush=True)
-    client = AsyncOpenAI(base_url=args.base_url, api_key=os.environ.get(args.api_key_env) or "EMPTY", timeout=120, max_retries=1)
+    if codex:  # fail before any episode if there is no Codex login
+        from .harness.codex_auth import codex_proxy
+        await codex_proxy()
+    client = AsyncOpenAI(base_url=args.base_url or "http://unused.invalid/v1", api_key=os.environ.get(args.api_key_env) or "EMPTY", timeout=120, max_retries=1)
     pool = await BrowserPool().start()
     sem = asyncio.Semaphore(args.concurrency)
     rows: list[dict] = list(kept)
     fh = open(out / "results.jsonl", "a" if kept else "w")
 
-    async def one(task, cond):
+    async def one(task):
         async with sem:
-            row = await run_task(task, cond, pool, client, args)
+            row = await run_task(task, "task", pool, client, args)
         rows.append(row)
         fh.write(json.dumps(row) + "\n")
         fh.flush()
-        print(f"[{len(rows)}/{len(tasks) * len(conds)}] {cond:4} {task.task_id:40} success={row['success']} "
+        print(f"[{len(rows)}/{len(tasks)}] {task.task_id:40} success={row['success']} "
               f"calls={row['n_tool_calls']} browser={row['n_browser_actions']} replays={row['n_replays']} "
               f"tok={row['prompt_tokens'] + row['completion_tokens']} t={row['wall_time_s']:.1f}s"
               + (f" error={row['error'][:80]}" if row["error"] else ""), flush=True)
@@ -428,14 +402,22 @@ async def run(args) -> dict:
         if chain_mode:
             await asyncio.gather(*(one_chain(t) for t in tasks))
         else:
-            await asyncio.gather(*(one(t, c) for t in tasks for c in conds))
+            await asyncio.gather(*(one(t) for t in tasks))
     finally:
         fh.close()
         await pool.stop()
         if getattr(args, "harness", "python") == "pi":
             from .harness import pi_agent
             await pi_agent.stop_episode_server()
+        if codex:
+            from .harness import codex_auth
+            proxy = await codex_auth.codex_proxy()
+            codex_usage = {"requests": proxy.n_requests, "http_429": proxy.n_429, "rate_limits": proxy.rate_limits}
+            await codex_auth.stop_codex_proxy()
     summary = summarize(rows)
+    if codex:
+        summary["codex"] = codex_usage  # the subscription's newest rate-limit headers (x-codex-*)
+        print(f"codex: {codex_usage}")
     summary["shortfalls"] = shortfalls  # {template id: instances missing} when a template has fewer than n distinct goals
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print_summary(summary)
@@ -457,13 +439,15 @@ def main(argv=None):
         print_summary(s)
         return
     p = argparse.ArgumentParser(prog="python -m recall_agent.eval")
-    p.add_argument("--base-url", required=True, help="OpenAI-compatible endpoint, e.g. http://host:8000/v1")
+    p.add_argument("--base-url", help="OpenAI-compatible endpoint, e.g. http://host:8000/v1 (required unless --provider openai-codex)")
     p.add_argument("--model", required=True)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--split", default="test", choices=["train", "test"])
-    p.add_argument("--condition", default="both", choices=["cold", "warm", "both"])
+    p.add_argument("--live-recall", action=argparse.BooleanOptionalAction, default=True,
+                   help="browser-recall daemon only: each recall_lookup first turns the episode's own traffic so far into "
+                        "cards (real use), so a request made in the browser can be looked up and replayed in the same episode")
     p.add_argument("--mode", default="single", choices=["single", "chain"],
-                   help="single: each task once per --condition; chain: two-step chores (chain.py; v2; --condition unused)")
+                   help="single: each task once; chain: historical two-step chores (v2)")
     p.add_argument("--resume", action="store_true", help="chain mode: keep the complete chains already in results.jsonl")
     p.add_argument("--n-per-template", type=int, default=5, help="task instances per template (fresh items per seed)")
     p.add_argument("--limit", type=int, default=0, help="only the first N tasks")
@@ -472,10 +456,9 @@ def main(argv=None):
     p.add_argument("--out", help="output directory (default runs/eval_<model>_<split>_s<seed>)")
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--max-turns", type=int, default=0, help="0 = each task's own turn budget (task.budget_turns)")
-    p.add_argument("--version", type=int, default=None, help="RecallBench task version: 0, 1, or -1 for all "
-                   "(default 1; chain mode: 2)")
+    p.add_argument("--version", type=int, default=None, help="RecallBench task version (default 3; chain mode: 2; -1 for all)")
     p.add_argument("--episode-timeout", type=float, default=600, help="seconds per episode before it is scored as failed")
-    p.add_argument("--harness", default="python", choices=["python", "pi"],
+    p.add_argument("--harness", default="pi", choices=["python", "pi"],
                    help="agent loop: python (harness/agent.py) or pi (harness/pi_agent.py: pi + our MCP tools)")
     p.add_argument("--pi-keep-dir", default=None, help="pi harness: keep each episode's pi dir (agent config, stderr, "
                    "provider requests) under this folder")
@@ -483,8 +466,30 @@ def main(argv=None):
                    help="pi harness: offer the on-demand browser_take_screenshot tool (1280x800 PNG; only the newest "
                    "image stays in context). Default: on when the server takes images (SGLang --enable-multimodal), "
                    "checked once at start")
+    p.add_argument("--pi-browser", default="playwright", choices=["playwright", "halo"],
+                   help="pi harness: browser layer. playwright (default): the official Playwright MCP server "
+                   "(@playwright/mcp, pinned in pi_agent.PLAYWRIGHT_MCP_VERSION) on the episode's signed-in tab; halo: "
+                   "our own browser tools (rows before harness 8)")
+    p.add_argument("--allow-unsandboxed", action="store_true",
+                   help="pi harness: run --version 3 even when bin/sandbox has no mode here (macOS; rows say sandbox none)")
     p.add_argument("--api-key-env", default="OPENAI_API_KEY", help="env var holding the API key (vLLM: any value)")
-    asyncio.run(run(p.parse_args(argv)))
+    p.add_argument("--provider", default=None, choices=["openai-codex"],
+                   help="pi harness: openai-codex = OpenAI models (e.g. gpt-6.2-sol) through the ChatGPT subscription "
+                   "login of the Codex CLI (~/.codex/auth.json; harness/codex_auth.py), no --base-url. Default: the "
+                   "OpenAI-compatible server at --base-url")
+    p.add_argument("--reasoning-effort", default=None,
+                   choices=["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                   help="pi harness: pi's thinking level (--provider openai-codex default: medium; otherwise not sent)")
+    a = p.parse_args(argv)
+    if a.provider == "openai-codex":
+        if a.harness != "pi":
+            p.error("--provider openai-codex needs --harness pi")
+        a.reasoning_effort = a.reasoning_effort or "medium"
+    elif not a.base_url:
+        p.error("--base-url is required")
+    if a.reasoning_effort and a.harness != "pi":
+        p.error("--reasoning-effort needs --harness pi")
+    asyncio.run(run(a))
 
 
 if __name__ == "__main__":

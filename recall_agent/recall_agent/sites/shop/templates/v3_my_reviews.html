@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}My reviews{% endblock %}
+{% block content %}<h1>My reviews</h1><p><a href="/account">« My account</a></p><table id="my-reviews"><tr><th>Date</th><th>Product</th><th>Rating</th><th>Review</th></tr>{% for x in rows %}<tr><td>{{ x.created }}</td><td><a href="/product/{{ x.product_id }}">{{ x.product }}</a></td><td>{{ x.rating }} ★</td><td>{{ x.body }}</td></tr>{% endfor %}</table>{% endblock %}

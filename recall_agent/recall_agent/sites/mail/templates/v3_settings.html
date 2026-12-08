@@ -1,0 +1,10 @@
+{% extends "v3_base.html" %}{% block title %}Settings{% endblock %}
+{% block main %}<h1>Settings</h1><p><a href="/settings/filters">Filters</a> · <a href="/labels">Labels</a> · <a href="/subscriptions">Subscriptions</a></p>
+{% if st.timezone %}<p id="my-tz">Your time zone: <b>{{ st.timezone }}</b> (dates and times in Mail, including scheduled sends, are shown in this zone)</p>{% endif %}<h2>Vacation responder</h2><form method="post" action="/settings/vacation" id="vacation-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label><input type="radio" name="vacation_enabled" value="0"{% if st.vacation_enabled != '1' %} checked{% endif %} id="vac-off"> Vacation responder off</label>
+<label><input type="radio" name="vacation_enabled" value="1"{% if st.vacation_enabled == '1' %} checked{% endif %} id="vac-on"> Vacation responder on</label>
+<label>First day <input type="date" name="vacation_start" id="vac-start" value="{{ st.vacation_start }}"></label><label>Last day <input type="date" name="vacation_end" id="vac-end" value="{{ st.vacation_end }}"></label>
+<label>Subject <input name="vacation_subject" id="vac-subject" value="{{ st.vacation_subject }}" size="50"></label><label>Message<br><textarea name="vacation_body" id="vac-body">{{ st.vacation_body }}</textarea></label>
+<label><input type="checkbox" name="vacation_contacts_only" value="1" id="vac-contacts"{% if st.vacation_contacts_only == '1' %} checked{% endif %}> Only send a response to people in my Contacts</label>
+<button type="submit" id="vac-save">Save changes</button></form>
+<h2>Blocked addresses</h2><p>{{ blocked|join(', ') if blocked else 'None.' }}</p>{% endblock %}

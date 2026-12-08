@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Requests · {{ g.name }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Membership requests · <a href="/groups/{{ g.id }}">{{ g.name }}</a></h1><table><tr><th>Person</th><th>Headline</th><th>Answer</th><th>Requested</th><th></th></tr>
+{% for x in rows %}<tr><td><a href="/people/{{ x.user_id }}">{{ x.name }}</a></td><td>{{ x.headline }}</td><td>{{ x.answer or '(no answer)' }}</td><td>{{ x.created }}</td><td>
+<form class="inline" method="post" action="/groups/{{ g.id }}/requests/{{ x.id }}/approve"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="approve-{{ x.id }}">Approve</button></form>
+<form class="inline" method="post" action="/groups/{{ g.id }}/requests/{{ x.id }}/decline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="decline-{{ x.id }}">Decline</button></form></td></tr>{% else %}<tr><td colspan="5">No pending requests.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

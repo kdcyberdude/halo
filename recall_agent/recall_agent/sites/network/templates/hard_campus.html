@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Campus recruiting{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><p><a href="/hiring">« Hiring</a></p><h1>Campus recruiting</h1>
+<p><a href="/hiring/campus/new" id="new-posting">Post a campus role</a></p>
+{% if drafts %}<h2>Drafts (not published)</h2><ul id="drafts">{% for x in drafts %}<li><a href="/hiring/campus/{{ x.id }}">{{ x.title }}</a> · {{ x.employment }} · {{ x.city }}</li>{% endfor %}</ul>{% endif %}
+<h2>Postings</h2><table><tr><th>Posting</th><th>Type</th><th>Location</th><th>Status</th><th>Posted</th></tr>
+{% for x in rows %}<tr id="posting-{{ x.id }}"><td><a href="/hiring/campus/{{ x.id }}">{{ x.title }}</a></td><td>{{ x.employment }}</td><td>{{ x.city }}</td><td class="status">{{ x.status }}</td><td>{{ x.posted }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

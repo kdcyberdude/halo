@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Milestones · {{ p.name }}{% endblock %}
+{% block content %}<h1>Milestones</h1>{% include "_tabs.html" %}<a href="/projects/{{ p.id }}/milestones/new" id="new-milestone">New milestone</a>
+<table><tr><th>Title</th><th>Due date</th><th>State</th><th>Issues</th><th></th></tr>{% for m in rows %}<tr id="milestone-{{ m.id }}"><td>{{ m.title }}</td><td>{{ m.due_date }}</td><td class="state">{{ m.state }}</td><td><a href="/projects/{{ p.id }}/issues?state=all&amp;milestone={{ m.title|urlencode }}">{{ m.n_issues }}</a></td>
+<td>{% if m.state == 'active' %}<form class="inline" method="post" action="/projects/{{ p.id }}/milestones/{{ m.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="close-milestone-{{ m.id }}">Close milestone</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endblock %}

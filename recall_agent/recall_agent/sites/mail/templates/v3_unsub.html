@@ -1,0 +1,4 @@
+{% extends "v3_base.html" %}{% block title %}Unsubscribe{% endblock %}
+{% block main %}<h1>Unsubscribe from {{ li.name }}?</h1>{% if li.status == 'unsubscribed' %}<p>You already unsubscribed on {{ li.unsubscribed }}.</p>{% else %}
+<p>{{ li.sender_email }} will stop sending you mail. Emails you already have stay where they are.</p>
+<form method="post" action="/lists/{{ li.id }}/unsubscribe"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="t" value="{{ li.token }}"><button type="submit" id="confirm-unsubscribe">Unsubscribe</button></form>{% endif %}{% endblock %}

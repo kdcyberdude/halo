@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}{{ j.title }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>{{ j.title }}</h1><p><a href="/companies/{{ j.company_id }}">{{ j.company }}</a> · {{ j.city }} · {{ j.workplace }} · posted {{ j.posted }}</p>
+<table id="job-facts"><tr><th>Status</th><td id="job-status">{{ 'Accepting applications' if j.status == 'open' else 'No longer accepting applications' }}</td></tr>
+<tr><th>Base salary</th><td>${{ '{:,}'.format(j.salary_min) }} - ${{ '{:,}'.format(j.salary_max) }}</td></tr><tr><th>Experience</th><td>{{ j.years }}+ years</td></tr>
+<tr><th>Visa sponsorship</th><td id="sponsorship">{{ 'Available' if j.sponsorship else 'Not available' }}</td></tr><tr><th>Level</th><td>{{ j.level }}</td></tr></table>
+<h2>Screening questions</h2><ul>{% for q in questions %}<li>{{ q }}</li>{% endfor %}</ul>
+{% if mine and mine.status == 'submitted' %}<p id="applied">You applied on {{ mine.created }}.</p>
+{% elif j.status == 'open' %}<form method="post" action="/jobs/{{ j.id }}/apply"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="easy-apply">{{ 'Continue application' if mine and mine.status == 'draft' else 'Easy Apply' }}</button></form>{% endif %}{% endblock %}

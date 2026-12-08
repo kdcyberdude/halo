@@ -1,0 +1,31 @@
+{% extends "layout.html" %}{% block title %}{{ i.title }} (#{{ i.number }}){% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>{{ i.title }} <span class="muted">#{{ i.number }}</span></h1>
+<p>Status: <b id="state">{{ i.state }}</b>{% if i.confidential %} · <b id="confidential">Confidential</b>{% endif %}{% if i.milestone %} · Milestone: {{ i.milestone }}{% endif %} · Opened <span id="created">{{ i.created }}</span>{% if i.author %} by <a href="/users/{{ i.author_id }}" id="author">{{ i.author }}</a>{% endif %}</p>
+<input type="hidden" id="lock-version" value="{{ i.lock_version }}">
+<div class="card" id="labels-box">Labels: <span id="labels">{% for l in i.labels %}<span class="label">{{ l }} <button class="remove-label" data-label="{{ l }}" onclick="{{ 'window.labels' if site.hard else 'labels' }}([], [this.dataset.label])" aria-label="Remove {{ l }}">×</button></span> {% else %}None{% endfor %}</span><br>
+<select id="label-select" aria-label="Add a label"><option value="">Choose a label</option>{% for l in all_labels %}<option>{{ l }}</option>{% endfor %}</select> <button id="label-add" onclick="{{ 'window.labels' if site.hard else 'labels' }}([document.getElementById('label-select').value], [])">Add label</button></div>
+<div class="card">{{ i.body }}</div>{% if i.image %}<p><img id="issue-image" src="{{ i.image }}" alt="Image attached to this issue" style="max-width:100%"></p>{% endif %}
+<div class="card">Assignee: <b id="assignee">{{ i.assignee or 'None' }}</b><br>
+<select id="assignee-select" aria-label="Assignee"><option value="">Unassigned</option>{% for u in team %}<option{{ ' selected' if u.username == i.assignee }}>{{ u.username }}</option>{% endfor %}</select>
+<button id="assign-btn" onclick="assign()">Apply</button></div>
+<div class="card" id="linked"><b>Linked items</b>{% for kind, n, st, t in links %}<br><span class="link">{{ kind }} <a href="/projects/{{ p.id }}/issues/{{ n }}">#{{ n }}</a> {{ t }} ({{ st }})</span>{% else %}<br>None{% endfor %}</div>
+<div class="card" id="time-tracking"><b>Time tracking</b> · Spent: <span id="time-spent">{{ spent }}</span>
+<table>{% for x in logs %}<tr class="timelog"><td>{{ x.spent_on }}</td><td>{{ x.name }} (@{{ x.username }})</td><td class="duration">{{ x.duration }}</td><td>{{ x.summary }}</td></tr>{% endfor %}</table>
+<label style="display:inline">Time spent <input id="log-duration" placeholder="1h 30m" size="8"></label> <label style="display:inline">Date <input id="log-date" type="date"></label>
+<label style="display:inline">Summary <input id="log-summary" size="20"></label> <button id="log-btn" onclick="logTime()">Log time</button></div>
+<form method="post" action="/projects/{{ p.id }}/issues/{{ i.number }}/state"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="state_event" value="{{ 'close' if i.state == 'open' else 'reopen' }}"><button type="submit">{{ 'Close issue' if i.state == 'open' else 'Reopen issue' }}</button></form>
+<form method="post" action="/projects/{{ p.id }}/issues/{{ i.number }}/move" id="move-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label style="display:inline">Move to <select name="target_project_id" id="move-target"><option value="">Choose a project</option>{% for t in move_targets %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></label> <button type="submit" id="move-btn">Move issue</button></form>
+<h2>Activity</h2>{% for c in comments %}<div class="card"><b>{{ c.username }}</b>: {{ c.body }}</div>{% endfor %}
+<form method="post" action="/projects/{{ p.id }}/issues/{{ i.number }}/comments"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Comment <textarea name="body"></textarea></label><button type="submit">Comment</button></form>
+<script>async function assign(){const v=document.getElementById('assignee-select').value;
+const j=await api('/api/projects/{{ p.id }}/issues/{{ i.number }}/assignee',{assignee_username:v});
+if(j){document.getElementById('assignee').textContent=j.assignee||'None';}}
+async function labels(add, remove){const lv=document.getElementById('lock-version');
+const j=await api('/api/projects/{{ p.id }}/issues/{{ i.number }}/labels',{add:add.filter(x=>x),remove:remove,lock_version:Number(lv.value)});
+if(j){lv.value=j.lock_version;document.getElementById('labels').textContent=j.labels.join(' ')||'None';}}
+async function logTime(){const j=await api('/api/projects/{{ p.id }}/issues/{{ i.number }}/timelogs',{duration:document.getElementById('log-duration').value,
+spent_on:document.getElementById('log-date').value,summary:document.getElementById('log-summary').value});
+if(j){document.getElementById('time-spent').textContent=j.total_spent;}}</script>{% endblock %}

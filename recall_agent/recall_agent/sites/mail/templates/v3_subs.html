@@ -1,0 +1,4 @@
+{% extends "v3_base.html" %}{% block title %}Subscriptions{% endblock %}
+{% block main %}<h1>Manage subscriptions</h1><p class="muted">Mailing lists that send you mail. Open the latest email to unsubscribe.</p>
+<table id="lists"><tr><th>Sender</th><th>Address</th><th>Emails</th><th>Status</th><th></th></tr>{% for l in rows %}<tr id="list-{{ l.id }}"><td>{{ l.name }}</td><td>{{ l.sender_email }}</td><td>{{ l.n }}</td><td>{{ l.status }}</td>
+<td>{% if l.latest %}<a href="/m/{{ l.latest }}">latest email</a>{% endif %}</td></tr>{% endfor %}</table>{% endblock %}

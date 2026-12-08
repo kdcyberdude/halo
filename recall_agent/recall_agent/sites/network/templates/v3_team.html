@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% block title %}Recruiting team{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Recruiting team</h1><table><tr><th>Recruiter</th><th>Office</th><th>Joined the team</th><th>Open postings</th></tr>
+{% for t in team %}<tr><td><a href="/people/{{ t.id }}">{{ t.name }}</a></td><td>{{ t.office }}</td><td>{{ t.joined }}</td><td class="open">{{ t.open }}</td></tr>{% endfor %}</table>
+<h2>Cover rota</h2><div id="rota"><p>When a recruiter is out, their open postings are handed over one at a time, highest hiring priority first (priority 1 is the highest):</p><ol>
+<li>A posting goes to the recruiter based in the posting's city (its office) who has the fewest open postings at that moment, counting the postings already handed over.</li>
+<li>Remote postings and postings in a city without an office go to the recruiter with the fewest open postings at that moment, any office.</li>
+<li>Ties go to the recruiter who joined the team first. The recruiter who is out never receives a posting.</li></ol></div>{% endblock %}

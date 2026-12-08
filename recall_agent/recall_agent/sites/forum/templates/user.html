@@ -1,3 +1,3 @@
 {% extends "layout.html" %}{% block title %}u/{{ u.username }}{% endblock %}
-{% block content %}<h1>u/{{ u.username }}</h1><p id="bio">{{ u.bio or 'No bio yet.' }}</p>
+{% block content %}<h1>u/{{ u.username }}</h1><p id="bio">{{ u.bio or 'No bio yet.' }}</p>{% if site.v3 %}<p class="muted" id="joined">Joined {{ u.joined[:10] }} · <a href="/u/{{ u.username }}/comments" id="comments-link">Comments</a></p>{% endif %}
 <h2>Submissions (<span id="post-count">{{ pager.total }}</span>)</h2>{% include "_posts.html" %}{% endblock %}

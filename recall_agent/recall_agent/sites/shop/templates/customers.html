@@ -1,4 +1,6 @@
 {% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Customers{% endblock %}
-{% block content %}<h1>Customers</h1>{{ search(q, "Search by name or email") }}
+{% block content %}<h1>Customers</h1>{{ search(q, "Search by name or email") }}{% if v3f %}
+<form method="get" id="customer-filters">{% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}<label style="display:inline">City <select name="city"><option value="">Any</option>{% for x in v3f.cities %}<option{% if x == v3f.city %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>
+<label style="display:inline">Group <select name="grp"><option value="">Any</option>{% for x in v3f.grps %}<option{% if x == v3f.grp %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label> <button type="submit">Filter</button></form>{% endif %}
 <table><tr><th>Name</th><th>Email</th><th>City</th><th>Group</th></tr>{% for c in rows %}
 <tr><td><a href="/admin/customers/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.email }}</td><td>{{ c.city }}</td><td>{{ c.grp }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

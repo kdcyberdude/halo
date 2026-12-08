@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Carrier manifests{% endblock %}
+{% block content %}<h1>Carrier manifests</h1><table><tr><th>Manifest</th><th>Carrier</th><th>Received</th></tr>{% for b in rows %}<tr><td><a href="/admin/manifests/{{ b.id }}">{{ b.code }}</a></td><td>{{ b.carrier }}</td><td>{{ b.received }}</td></tr>{% endfor %}</table>{% endblock %}

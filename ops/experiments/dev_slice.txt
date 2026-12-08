@@ -1,0 +1,31 @@
+# Dev slice for the hourly evaluation of new policies during training (runs/train/box_eval.sh).
+# 15 templates x (cold + warm) = 30 episodes, seed 7400, thinking off, 32k: the same settings and frozen tree as the
+# base calibration rows in /alex/halo/bench/v3.1/recall_agent/runs/v3.1_calib/inkling_off_32k/train/, so a policy's
+# rows compare one to one with the base rows of the same templates.
+#
+# Rule (applied to the 55 templates of ops/experiments/pool86_train.txt and their base rows, 2026-12-07):
+#   1. Train split only. No template of pool86_test.txt, no seed 1001-1003.
+#   2. Class of a template by its two base rows: never (0 of 2 solved), sometimes (1 of 2), always (2 of 2).
+#   3. Per site (cross, forge, forum, mail, network, shop): one "never" template and one "sometimes" template, the
+#      "sometimes" ones alternating warm-only / cold-only solved over the sites; within a class and site the template
+#      whose base job took the median time (not the fastest, not the 30-minute ones).
+#   4. Three "always" templates from three sites as sentinels: a policy that loses them has regressed.
+# Base Inkling-2-Mini on this slice: 12/30 solved (cold 6, warm 6). On the whole train pool: 37/110.
+# Time: the 15 base jobs took 190.7 job-minutes at 6 jobs per GPU -> 32-36 min of evaluation on one GPU, plus about
+# 3 min for the fold and the two server restarts.
+# Format: template id, then a comment. Only the first word of a line is read.
+cross.v3.customer_outreach        # never
+forge.v3.pa_balance_assign        # never
+forum.v3.repost_cleanup           # never
+mail.v3.newsletter_purge          # never
+network.v3.screen_applicants      # never
+shop.v3.supplier_costs            # never
+cross.v3.forge_invite_by_role     # sometimes (base: warm only)
+forge.v3.pb_sprint_plan           # sometimes (base: warm only)
+forum.v3.strike_bans              # sometimes (base: warm only)
+mail.v3.retention_cleanup         # sometimes (base: cold only)
+network.v3.pc_former_colleagues   # sometimes (base: cold only)
+shop.v3.net_revenue               # sometimes (base: cold only)
+forge.v3.retry_failed_jobs        # always
+network.v3.pc_nopoach_hires       # always
+shop.v3.customer_merge            # always

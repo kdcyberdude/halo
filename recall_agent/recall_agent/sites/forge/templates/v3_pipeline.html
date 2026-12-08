@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Pipeline #{{ pl.id }} · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>Pipeline #{{ pl.id }} <span class="muted">{{ pl.ref }}</span></h1>
+<p>Status: <b id="pipeline-status">{{ pl.status }}</b> · commit <code>{{ pl.sha[:8] }}</code> · {{ pl.created }}</p>
+{% if any_retry %}<p><button id="retry-pipeline" onclick="api('/api/projects/{{ p.id }}/pipelines/{{ pl.id }}/retry',{})">Retry all failed jobs</button></p>{% endif %}
+<table><tr><th>Job</th><th>Stage</th><th>Status</th><th></th></tr>{% for j in jobs %}<tr class="job" id="job-{{ j.id }}"><td>{{ j.name }}{% if j.allow_failure %} <b class="badge">allowed to fail</b>{% endif %}</td><td>{{ j.stage }}</td><td class="status">{{ j.status }}{% if j.retried %} (retried){% endif %}</td>
+<td>{% if j.retryable %}<button id="retry-{{ j.id }}" onclick="api('/api/projects/{{ p.id }}/jobs/{{ j.id }}/retry',{})">Retry</button>{% endif %}</td></tr>{% endfor %}</table>{% endblock %}

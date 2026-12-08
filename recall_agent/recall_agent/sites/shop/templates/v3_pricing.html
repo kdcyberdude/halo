@@ -1,0 +1,11 @@
+{% extends "layout.html" %}{% block title %}Pricing {{ p.name }}{% endblock %}
+{% block content %}<h1>Pricing &amp; stock: {{ p.name }}</h1><p class="muted">SKU {{ p.sku }} · {{ p.category }} · {{ 'Enabled' if p.enabled else 'Disabled' }}{% if p.price_locked %} · <b id="price-locked">Price locked (contract price)</b>{% endif %}{% if p.featured %} · Featured{% endif %}</p>
+<form method="post" action="/admin/products/{{ p.id }}/pricing" id="pricing-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="version" value="{{ p.version }}">
+<label>Cost <input name="cost" value="{{ '%.2f'|format(p.cost) }}"></label><label>Price <input name="price" value="{{ '%.2f'|format(p.price) }}"></label>
+<label>Special price <input name="special_price" value="{{ '%.2f'|format(p.special_price) if p.special_price is not none else '' }}"></label>
+<label>Special price ends on <input name="special_to" value="{{ p.special_to or '' }}" placeholder="YYYY-MM-DD"></label><button type="submit">Save Pricing</button></form>
+<h2>Stock</h2><p>In stock: <b id="stock">{{ p.stock }}</b></p>
+<form method="post" action="/admin/products/{{ p.id }}/adjust-stock" id="adjust-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label style="display:inline">Stock adjustment (+/−) <input name="delta" size="6"></label> <label style="display:inline">Reason <input name="reason" size="30"></label> <button type="submit">Post adjustment</button></form>
+<ul id="adjustments">{% for a in adj %}<li>{{ a.created }}: {{ '%+d'|format(a.delta) }} ({{ a.reason }})</li>{% endfor %}</ul>
+<p><a href="/admin/products/{{ p.id }}/edit">Edit name and category</a> · <a href="/admin/products">Back to products</a></p>{% endblock %}

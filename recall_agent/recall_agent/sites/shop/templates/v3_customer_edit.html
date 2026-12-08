@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}Edit {{ cu.name }}{% endblock %}
+{% block content %}<h1>Edit customer: {{ cu.name }}</h1><form method="post" action="/admin/customers/{{ cu.id }}/edit"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Name <input name="name" value="{{ cu.name }}"></label><label>Email <input name="email" value="{{ cu.email }}"></label>
+<label>Group <select name="group" id="group">{% for g in groups %}<option{{ ' selected' if g == cu.grp }}>{{ g }}</option>{% endfor %}</select></label>
+<button type="submit">Save Customer</button></form><p><a href="/admin/customers/{{ cu.id }}">Back</a></p>{% endblock %}

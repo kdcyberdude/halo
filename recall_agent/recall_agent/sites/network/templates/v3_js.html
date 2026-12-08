@@ -1,0 +1,12 @@
+<script>
+async function api3(url, body, ver) {  /* like api(), with optimistic concurrency: If-Match carries the record version */
+  const f = document.getElementById('flash'); f.className = 'flash'; f.textContent = '';
+  const h = {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content};
+  if (ver !== undefined && ver !== null) h['If-Match'] = String(ver);
+  const r = await fetch(url, {method: 'POST', headers: h, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  f.textContent = r.ok ? (j.message || 'Saved') : ('Error: ' + (j.error || j.detail || r.status));
+  f.className = 'flash ' + (r.ok ? 'ok' : 'err');
+  return r.ok ? j : null;
+}
+</script>

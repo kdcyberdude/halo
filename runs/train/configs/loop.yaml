@@ -1,0 +1,18 @@
+# The async loop (recall_agent/train/config.py lists every field; ops/training-recipe.md explains them).
+# Paths are relative to the repo root, where runs/train/launch.sh runs from.
+run_dir: runs/train/run-task
+trainer_gpu: rtx6000       # rtx6000 (measured: 32k-token rows fit with inkling_messages.py) | h200 | b200
+inference_gpu: rtx6000     # rtx6000 | b200 (Blackwell: the family Mini has been served on); h100 | h200 are untested
+model: mini
+upstream: http://127.0.0.1:30000
+samples: 4
+conditions: [task]
+live_recall: true
+temperature: 1.0
+reasoning_effort: null     # owner decision 4: null = the server default, as the eval rows marked "max" were run
+reload: sglang_disk        # sglang_disk | restart | vllm_lora
+base_release: /models/Inkling-2-Mini
+max_staleness: 4
+hints: false
+extra:
+  own_server: true         # the loop starts the server (serve_cmd) and may restart it

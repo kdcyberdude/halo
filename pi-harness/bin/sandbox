@@ -2,14 +2,22 @@
 """sandbox: run a command under a Landlock policy (Linux >= 6.7, ABI 4; no root, no namespaces), so pi's bash reaches
 only its own episode. The RecallBench pi harness wraps every bash command in it (extension/halo.ts).
 
-  HALO_SANDBOX='{"ro": [paths], "rw": [paths], "connect": [tcp ports]}' sandbox CMD ARGS...
-  sandbox --probe        print "landlock" when the policy can be enforced here, else "none"
+  HALO_SANDBOX='{"ro": [paths], "rw": [paths], "connect": [tcp ports], "uid": n, "gid": n}' sandbox CMD ARGS...
+  sandbox --probe        print the mode this machine gets: "landlock", "uid-drop" or "none"
 
 Policy: files are readable/executable only under `ro` and `rw`, writable only under `rw` (the episode's own folder);
 everything else (other episodes' folders, the repo and its .env, /proc, so no `ps`) is denied. TCP connect is allowed
 only to the listed ports (the episode's sites and the harness API); the browser's debugging port, the recall daemon and
-other episodes' sites are unreachable. TCP bind is denied. Without Landlock (macOS, older kernels) the command runs
-unrestricted. HALO_SANDBOX is removed from the environment before the command starts.
+other episodes' sites are unreachable. TCP bind is denied.
+
+Without Landlock but as root on Linux (Modal's gVisor containers, a docker box): "uid-drop". The command runs as the
+unprivileged `uid`/`gid` of the policy (no supplementary groups, no_new_privs, so no setuid binary gets root back), and
+ordinary Unix permissions are the policy: the caller makes the episode's folders that uid's and keeps everything else
+(the repo, credentials, the sites' DBs, other episodes) unreadable to others. TCP is NOT restricted in this mode: any
+127.0.0.1 port is reachable (the browser's debugging port and the recall daemon included).
+
+Otherwise (macOS, older kernels, not root) the command runs unrestricted ("none"). Any failure to apply the policy
+exits non-zero before the command runs. HALO_SANDBOX is removed from the environment before the command starts.
 """
 import ctypes
 import json
@@ -33,6 +41,7 @@ class RulesetAttr(ctypes.Structure):
 
 class PathBeneath(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"  # Python 3.14 warns about _pack_ without it (into every bash result); same 12-byte layout as before
     _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
 
 
@@ -81,16 +90,42 @@ def enforce(spec: dict) -> None:
     os.close(rfd)
 
 
+def mode() -> str:
+    if abi() >= 4:
+        return "landlock"
+    if sys.platform.startswith("linux") and os.geteuid() == 0:
+        return "uid-drop"
+    return "none"
+
+
+def drop(spec: dict) -> None:
+    uid = int(spec.get("uid") or 65534)
+    gid = int(spec.get("gid") or uid)
+    if uid == 0 or gid == 0:
+        raise ValueError("uid-drop needs a non-root uid and gid")
+    os.setgroups([])
+    os.setresgid(gid, gid, gid)
+    os.setresuid(uid, uid, uid)
+    if _libc().prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(NO_NEW_PRIVS)")
+    if 0 in os.getresuid() or 0 in os.getresgid() or os.getgroups():
+        raise OSError("uid-drop did not take")
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--probe"]:
-        print("landlock" if abi() >= 4 else "none")
+        print(mode())
         return 0
     if not argv:
         print(__doc__.strip())
         return 2
     spec = json.loads(os.environ.pop("HALO_SANDBOX", "") or "{}")
-    if spec and abi() >= 4:
-        enforce(spec)
+    if spec:
+        m = mode()
+        if m == "landlock":
+            enforce(spec)
+        elif m == "uid-drop":
+            drop(spec)
     os.execvp(argv[0], argv)
 
 

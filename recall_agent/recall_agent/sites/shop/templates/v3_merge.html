@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Merge {{ cu.name }}{% endblock %}
+{% block content %}<h1>Merge customer #{{ cu.id }}: {{ cu.name }} ({{ cu.email }})</h1><p>Merging moves every order of this account to the other account and deletes this account.</p>
+{% if not target %}<form method="get" action="/admin/customers/{{ cu.id }}/merge"><label>Merge into customer ID <input name="into" id="merge-into"></label><button type="submit">Continue</button></form>
+{% else %}<div class="card" id="merge-summary">Merge <b>#{{ cu.id }} {{ cu.name }} ({{ cu.email }}, since {{ cu.created }})</b> into <b>#{{ target.id }} {{ target.name }} ({{ target.email }}, since {{ target.created }})</b>: {{ orders|length }} order(s) move.</div>
+<form method="post" action="/admin/customers/{{ cu.id }}/merge"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="into" value="{{ target.id }}"><input type="hidden" name="merge_key" value="{{ merge_key }}">
+<button type="submit">Confirm merge</button></form>{% endif %}{% endblock %}

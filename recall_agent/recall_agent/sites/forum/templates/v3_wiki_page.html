@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}{{ pg.title }} · f/{{ forum.name }} wiki{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/wiki">f/{{ forum.name }} wiki</a> › {{ pg.slug }}</p><h1>{{ pg.title }}</h1>
+{% if old %}<p class="card" id="old-rev">You are viewing an old revision ({{ rev.rev }}) of this page. The current revision is {{ pg.rev }}.{% if can_edit %} <a href="/f/{{ forum.name }}/wiki/{{ pg.slug }}/edit?from_rev={{ rev.rev }}" id="restore-link">Restore this revision</a>{% endif %}</p>{% endif %}
+<p class="muted" id="rev-info">Revision {{ rev.rev }} by <a href="/u/{{ rev.author }}">{{ rev.author }}</a> · {{ rev.created }}{% if rev.comment %} · “{{ rev.comment }}”{% endif %}</p>
+<div class="card" id="wiki-body" style="white-space:pre-wrap">{{ body }}</div>
+<p><a href="/f/{{ forum.name }}/wiki/{{ pg.slug }}/history" id="history-link">History</a>{% if can_edit and not old %} · <a href="/f/{{ forum.name }}/wiki/{{ pg.slug }}/edit" id="edit-link">Edit</a>{% endif %}</p>{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Confirm ban{% endblock %}
+{% block content %}<h1>Confirm ban</h1><p id="ban-summary">Ban <b>u/{{ x.username }}</b> from f/{{ forum.name }} for <b>{{ length }}</b>. Reason: <b>{{ x.reason }}</b>.{% if x.note %} Note: “{{ x.note }}”.{% endif %}</p>
+{% if current %}<p class="card" id="ban-current">u/{{ x.username }} is already banned until {{ current }}; confirming replaces that ban.</p>{% endif %}
+<form method="post" action="/f/{{ forum.name }}/mod/bans/confirm"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="confirm_token" value="{{ token }}">
+<input type="hidden" name="username" value="{{ x.username }}"><input type="hidden" name="days" value="{{ x.days }}"><input type="hidden" name="reason" value="{{ x.reason }}"><input type="hidden" name="note" value="{{ x.note }}">
+<button type="submit" id="ban-confirm">Confirm ban</button> <a href="/f/{{ forum.name }}/mod/bans">Cancel</a></form>{% endblock %}

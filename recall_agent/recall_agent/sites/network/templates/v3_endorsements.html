@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Endorsement requests{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Endorsement requests</h1><table><tr><th>From</th><th>Skill</th><th>Received</th><th>Status</th><th></th></tr>
+{% for x in rows %}<tr><td><a href="/people/{{ x.from_id }}">{{ x.name }}</a></td><td>{{ x.skill }}</td><td>{{ x.created }}</td><td>{{ x.status }}</td><td>{% if x.status == 'pending' %}
+<form class="inline" method="post" action="/endorsements/{{ x.id }}/endorse"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="endorse-req-{{ x.id }}">Endorse</button></form>
+<form class="inline" method="post" action="/endorsements/{{ x.id }}/decline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="decline-req-{{ x.id }}">Decline</button></form>{% endif %}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

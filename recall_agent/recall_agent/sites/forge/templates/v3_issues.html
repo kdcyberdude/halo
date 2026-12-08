@@ -1,0 +1,22 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Issues · {{ p.name }}{% endblock %}
+{% block content %}<h1>Issues</h1>{% include "_tabs.html" %}
+<p><a href="?state=open">Open <span id="open-count">{{ counts.get('open', 0) }}</span></a> · <a href="?state=closed">Closed <span id="closed-count">{{ counts.get('closed', 0) }}</span></a> ·
+<a href="?state=all">All</a> · <a href="/projects/{{ p.id }}/issues/new" id="new-issue">New issue</a></p>
+<form method="get" id="search-form"><input type="hidden" name="state" value="{{ state }}"><input name="q" id="search" value="{{ q }}" placeholder="Search issues"> <button type="submit">Search</button></form>
+<form method="get" id="filter-form"><input type="hidden" name="state" value="{{ state }}">
+{% for k, label in [("label", "Label"), ("assignee", "Assignee"), ("milestone", "Milestone")] %}<label style="display:inline">{{ label }} <select name="{{ k }}" id="filter-{{ k }}"><option value="">Any</option>{% if k == "assignee" %}<option value="none"{{ ' selected' if filters.get(k) == 'none' }}>Unassigned</option>{% endif %}{% for o in opts[k] %}<option{{ ' selected' if filters.get(k) == o }}>{{ o }}</option>{% endfor %}</select></label> {% endfor %}
+<label style="display:inline">Per page <select name="per_page" id="per-page">{% for n in (20, 50, 100) %}<option{{ ' selected' if per == n }}>{{ n }}</option>{% endfor %}</select></label>
+<button type="submit" id="filter-btn">Filter</button></form>
+{% if filters %}<p id="active-filters">Filtered by {% for k, v in filters.items() %}{{ k }}: <b>{{ v }}</b> {% endfor %}· <a href="?state={{ state }}">Clear filters</a></p>{% endif %}
+<p><label style="display:inline"><input type="checkbox" id="pick-all" onclick="document.querySelectorAll('input.pick').forEach(b => b.checked = this.checked)"> Select all on this page</label></p>
+<ul id="issue-list">{% for i in rows %}<li><input type="checkbox" class="pick" value="{{ i.number }}" id="pick-{{ i.number }}" aria-label="Select #{{ i.number }}"> <a href="/projects/{{ p.id }}/issues/{{ i.number }}">{{ i.title }}</a> <span class="muted">#{{ i.number }} · {{ i.state }}{% if i.confidential %} · <b class="confidential">confidential</b>{% endif %}{% if i.assignee %} · <a class="assignee" href="?state={{ state }}&amp;assignee={{ i.assignee }}">{{ i.assignee }}</a>{% endif %}{% if i.milestone %} · <a class="milestone" href="?state={{ state }}&amp;milestone={{ i.milestone|urlencode }}">{{ i.milestone }}</a>{% endif %}</span>{% for l in i.labels %} <a class="label" href="?state={{ state }}&amp;label={{ l|urlencode }}">{{ l }}</a>{% endfor %}</li>{% else %}<li>No issues.</li>{% endfor %}</ul>
+{{ pagination(pager) }}
+<div class="card" id="bulk-edit"><h2>Edit selected issues</h2>
+<form method="post" action="/projects/{{ p.id }}/issues/bulk_update" id="bulk-form" onsubmit="document.getElementById('bulk-ids').value=[...document.querySelectorAll('input.pick:checked')].map(b => b.value).join(',')">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="issue_numbers" id="bulk-ids"><input type="hidden" name="back" value="{{ request.url.path }}?{{ request.url.query }}">
+<label>Add label <select name="add_label" id="bulk-add-label"><option value="">No change</option>{% for o in opts.label %}<option>{{ o }}</option>{% endfor %}</select></label>
+<label>Remove label <select name="remove_label" id="bulk-remove-label"><option value="">No change</option>{% for o in opts.label %}<option>{{ o }}</option>{% endfor %}</select></label>
+<label>Assignee <select name="assignee" id="bulk-assignee"><option value="">No change</option><option value="none">Unassigned</option>{% for o in opts.assignee %}<option>{{ o }}</option>{% endfor %}</select></label>
+<label>Milestone <select name="milestone" id="bulk-milestone"><option value="">No change</option><option value="none">No milestone</option>{% for o in opts.milestone %}<option>{{ o }}</option>{% endfor %}</select></label>
+<label>State <select name="state_event" id="bulk-state"><option value="">No change</option><option value="close">Close</option><option value="reopen">Reopen</option></select></label>
+<button type="submit" id="bulk-submit">Update selected</button></form></div>{% endblock %}

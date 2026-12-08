@@ -280,6 +280,10 @@ def test_empty_answer_ok_names_and_counts():
 
 # ------------------------------------------------------------------------------------------------ 3. numbers
 def test_asserted_number():
+    # "on or after/before" is a date range from the intent, not "32 or 31" (Astra, Dec 7: two right answers failed)
+    assert asserted_number("33 posts submitted on or after November 18 are still up despite violating one rule.") == 33
+    assert asserted_number("The combined value was $23,019.21 across 35 orders placed on or after May 1, 2026.", total=True) == Decimal("23019.21")
+    assert asserted_number("31 or 32 posts were submitted on or after November 18.") is None  # a real hedge still fails
     assert asserted_number("The total is 31, not 32") == 31 and asserted_number("Thirty-two reviews") == 32
     assert asserted_number("32 reviews mention \"cheap\" (15 on page 1 + 17 on page 2)") == 32
     assert asserted_number("There are 32 reviews.") == 32 and asserted_number("forty") == 40
@@ -543,24 +547,25 @@ def test_episode_end_and_warm_only_fast_success():
     rows = [row("warm", True, True, {}), row("warm", True, False, {}),
             row("warm", False, False, {"grade_detail": "partial=0.00 done=3/3 missing=[] collateral=['add shop.orders:9']"}),
             row("warm", False, False, {"error": "max turns (8) reached"}),
+            row("warm", False, False, {"error": "no progress: the last 12 tool calls repeat 3 or fewer distinct calls"}),
             row("warm", False, False, {"tool_calls_by_name": {"done": 1}}),
             row("warm", False, False, {"error": "no tool call in 3 consecutive turns"}),
             row("warm", False, False, {"infeasible": True, "error": "max turns (8) reached"}),
             row("warm", False, False, {"error": "TimeoutError: "}),
             row("cold", True, True, {})]
     ends = [episode_end(r) for r in rows]
-    assert ends == ["success", "success", "collateral", "turn_limit", "wrong_done", "no_done", "infeasible_missed", "error",
-                    "success"]
+    assert ends == ["success", "success", "collateral", "turn_limit", "loop", "wrong_done", "no_done", "infeasible_missed",
+                    "error", "success"]
     assert set(ends) == set(END_CLASSES)
     assert episode_end(row("warm", False, False, {"grade_detail": "partial=0.00 done=0/0 missing=[] collateral=[] infeasible; "
                                                                   "reported=False answer='x'"})) == "infeasible_missed"
     s = summarize(rows)
     assert s["by_condition"]["cold"]["all"]["fast_success_rate"]["mean"] is None  # cold is never scored on par
-    assert s["by_condition"]["warm"]["all"]["fast_success_rate"]["mean"] == 0.125
+    assert s["by_condition"]["warm"]["all"]["fast_success_rate"]["mean"] == round(1 / 9, 4)
     assert s["headline"] == {"condition": "warm", "success_rate": s["by_condition"]["warm"]["all"]["success_rate"],
                              "fast_success_rate": s["by_condition"]["warm"]["all"]["fast_success_rate"]}
-    assert s["by_condition"]["warm"]["all"]["ends"] == {"success": 2, "collateral": 1, "turn_limit": 1, "wrong_done": 1,
-                                                        "no_done": 1, "infeasible_missed": 1, "error": 1}
+    assert s["by_condition"]["warm"]["all"]["ends"] == {"success": 2, "collateral": 1, "turn_limit": 1, "loop": 1,
+                                                        "wrong_done": 1, "no_done": 1, "infeasible_missed": 1, "error": 1}
 
 
 # ---------------------------------------------------------------------------- 11. split, revision, episode ends
@@ -608,3 +613,29 @@ def test_infrastructure_errors_end_as_error_before_outcomes():
     assert episode_end({**base, "error": "max turns (8) reached"}) == "collateral"
     assert episode_end({**base, "grade_detail": "", "error": "max turns (8) reached"}) == "infeasible_missed"
     assert episode_end({**base, "success": True, "error": "model call failed: x"}) == "success"
+
+
+V3_FINGERPRINT = {"v3.0": "c64afb076ee1a00d", "v3.1": "2e08e5b01a3cd0b8"}  # ops/eval-protocol.md: the v3 pool is frozen; any generation change bumps BENCH_REV[3]
+
+
+def test_v3_bench_rev_pins_generation():
+    import hashlib
+    import json
+    h = hashlib.sha256()
+    for seed in (7400, 7401):
+        for t in generate("all", seed, 1, version=3):
+            h.update(json.dumps([t.task_id, t.intent, t.params, t.sibling_params], sort_keys=True, default=str).encode())
+    assert V3_FINGERPRINT.get(BENCH_REV[3]) == h.hexdigest()[:16], (
+        f"v3 generation changed ({h.hexdigest()[:16]}): bump tasks.generate.BENCH_REV[3] and V3_FINGERPRINT, rerun every model")
+
+
+def test_same_as_keeps_unchanged_templates_of_an_older_revision():
+    from recall_agent.report import BenchRevMismatch, check_revs
+    base = {"model": "m", "condition": "cold", "harness_rev": "h"}
+    ok = [{**base, "task_id": "a", "template_id": "forge.v3.merge_train", "bench_rev": "v3.0"},
+          {**base, "task_id": "b", "template_id": "network.v3.pb_dedupe_candidates", "bench_rev": "v3.1"}]
+    assert check_revs(ok)["bench_rev"] == "v3.1"
+    stale = [{**base, "task_id": "c", "template_id": "network.v3.pb_dedupe_candidates", "bench_rev": "v3.0"},
+             {**base, "task_id": "d", "template_id": "forge.v3.merge_train", "bench_rev": "v3.1"}]
+    with pytest.raises(BenchRevMismatch):
+        check_revs(stale)

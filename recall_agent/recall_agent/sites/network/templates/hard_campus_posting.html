@@ -1,0 +1,9 @@
+{% extends "layout.html" %}{% block title %}{{ x.title }} · Campus recruiting{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><p><a href="/hiring/campus">« Campus recruiting</a></p><h1>{{ x.title }}</h1>
+<table id="posting"><tr><th>Status</th><td id="status">{{ x.status }}{% if x.status == 'draft' %} (not published){% endif %}</td></tr>
+<tr><th>Team</th><td>{{ x.team }}</td></tr><tr><th>Type</th><td>{{ x.employment }}</td></tr><tr><th>Location</th><td>{{ x.city }} ({{ x.workplace }})</td></tr>
+<tr><th>Pay</th><td id="pay">{{ money(x.pay_cents, x.pay_unit) }}</td></tr><tr><th>Experience</th><td>{{ x.min_years }}+ years</td></tr>
+<tr><th>Application deadline</th><td id="deadline">{{ x.deadline }}</td></tr><tr><th>Posted</th><td>{{ x.posted }}</td></tr></table>
+{% if x.status == 'draft' %}<form method="post" action="/hiring/campus/{{ x.id }}/publish" id="publish-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Publish posting</button></form>
+{% elif x.status == 'open' %}<form method="post" action="/hiring/campus/{{ x.id }}/close" id="close-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label><input type="checkbox" name="confirm" value="yes" id="confirm-close"> Stop accepting applications for this posting</label> <button type="submit">Close posting</button></form>{% endif %}{% endblock %}

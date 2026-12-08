@@ -1,0 +1,10 @@
+{% extends "layout.html" %}{% block title %}Job preferences{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Job preferences</h1><div id="prefs"><p>These are the jobs I want to hear about and apply to:</p><ul>
+<li>Location: remote jobs anywhere, or hybrid / on-site jobs in {{ p.cities.split(',')|join(' or ') }}.</li>
+<li>Pay: the job's base salary range must reach at least ${{ '{:,}'.format(p.min_salary|int) }} at its top end.</li>
+<li>Work authorization: I need visa sponsorship, so only jobs that offer it.</li>
+<li>Industries: not interested in companies in the {{ p.blocked_industry }} industry.</li>
+<li>Companies: don't apply to a company I already applied to in the last 90 days (any job there; see My applications). Unfinished drafts don't count.</li></ul>
+<h2>Screening answers</h2><ul><li>Years of experience: Python {{ p.years_python }}, SQL {{ p.years_sql }}, machine learning {{ p.years_ml }}, people management {{ p.years_management }}.</li>
+<li>Visa sponsorship required: {{ p.sponsorship }}. Willing to relocate: {{ p.relocate }}.</li><li>Notice period: {{ p.notice_weeks }} weeks.</li>
+<li>Expected base salary: ${{ '{:,}'.format(p.min_salary|int) }} (my minimum).</li></ul></div>{% endblock %}

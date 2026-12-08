@@ -2,17 +2,20 @@
 loop, its context compaction and retries; our tools reach it over MCP.
 
 Per episode:
+  - The browser layer (eval --pi-browser; PLAYWRIGHT_MCP_VERSION and below): by default the official Playwright MCP
+    server (stdio, started by pi) attached over CDP to the episode's own signed-in tab, through bin/cdp-scope.mjs;
+    with --pi-browser halo our own browser tools on EpisodeServer's /mcp/browser endpoint (below).
   - EpisodeServer (one HTTP server in this process, started on first use) serves two MCP endpoints bound to the
     episode's ToolEnv: /mcp/browser/<tok> (browser_navigate, browser_navigate_back, browser_snapshot, browser_click,
     browser_type, browser_select_option on the episode's BrowserSession: the tuned snapshot format, parts, notices) and
     /mcp/recall/<tok> (recall_lookup, recall_replay: browser-recall's own tool definitions and outputs, relayed through
     the episode's bound daemon session). /api/<tok>/{lookup,replay,fetch} serves the `recall` CLI that bash scripts
     use: replays and any other request run inside the live tab, so the session cookies are attached by the browser.
-  - pi runs in RPC mode with our extension (pi-harness/extension/halo.ts: MCP tools under their own names, `done`),
+  - pi runs in RPC mode with our extension (pi-harness/extension/halo.ts: MCP tools under their own names),
     pi's default read/write/edit/bash, pi's own default system prompt (our facts are tool snippets/guidelines in the
     extension) and pi's compaction (PI_SETTINGS).
-  - The driver sends the user prompt, nudges a reply without a tool call (as the Python loop does), stops at the step
-    limit, and convert_events turns pi's event stream into the eval row fields (trajectory in OpenAI message format
+  - The driver sends the user prompt and accepts an ordinary final reply. It nudges empty turns, stops at the step
+    limit, and converts the event stream into eval rows (trajectory in OpenAI message format
     with reasoning, steps, tool calls, tokens, model/tool time).
 
 The pi checkout is $PI_HARNESS_DIR, else halo/pi-harness (npm install there). Node >= 22.19: $PI_NODE, else `node`.
@@ -28,6 +31,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections import Counter
@@ -36,9 +40,51 @@ from pathlib import Path
 from .recall_client import RecallMCP, free_port
 
 # Bumped when the pi harness changes what an episode does without changing the prompt, tools or settings (harness_rev).
-PI_HARNESS_VERSION = "6"  # 6: allowlisted env (no keys), per-episode HOME/TMPDIR, bash in bin/sandbox (Landlock). 5: 5: tool descriptions name other tools by their pi names (mcp__<server>__<tool>). 4: 4: pi's built-in MCP (exposure direct, tools mcp__<server>__<tool>), facts in the tool descriptions, newest image only, screenshot tool on by default when the server takes images. 3: 3: tool results capped at 16000 chars, max_tokens clamped to fit the window. 2: pi's own default system prompt; facts on the tools (extension/halo.ts)
+PI_HARNESS_VERSION = "8"  # 8: the browser layer is the official Playwright MCP by default (eval --pi-browser halo: ours), attached to the episode's context through bin/cdp-scope.mjs, as the episode's uid under uid-drop. 7: bash as an unprivileged uid where Landlock is missing but we are root (uid-drop); read/write/edit confined to the sandbox's paths (extension). 6: allowlisted env (no keys), per-episode HOME/TMPDIR, bash in bin/sandbox (Landlock). 5: 5: tool descriptions name other tools by their pi names (mcp__<server>__<tool>). 4: 4: pi's built-in MCP (exposure direct, tools mcp__<server>__<tool>), facts in the tool descriptions, newest image only, screenshot tool on by default when the server takes images. 3: 3: tool results capped at 16000 chars, max_tokens clamped to fit the window. 2: pi's own default system prompt; facts on the tools (extension/halo.ts)
 PI_DIR = Path(os.environ.get("PI_HARNESS_DIR") or Path(__file__).resolve().parents[3] / "pi-harness")
 PI_CLI = "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"
+
+# Browser layer (eval --pi-browser). "playwright", the default since harness 8: the official Microsoft Playwright MCP
+# server (@playwright/mcp, pinned), unmodified: its default tools, names, descriptions and snapshot mode, as pi's
+# "browser" MCP server (stdio). It attaches over CDP to the episode's own Chromium context (the signed-in tab that
+# browser-recall records and `recall fetch/replay` run in) through bin/cdp-scope.mjs, which hides the other episodes'
+# contexts of the shared Chromium. Where bash runs as an unprivileged uid (uid-drop) the server runs as that uid too
+# (browser_run_code_unsafe runs Node in it). "halo": our own browser tools (BROWSER_TOOL_DEFS below, served by
+# EpisodeServer), kept so earlier rows stay reproducible. The recall MCP server and the `recall` CLI are the same in both.
+PLAYWRIGHT_MCP_VERSION = "0.0.86"
+BROWSER_LAYERS = ("playwright", "halo")
+DEFAULT_BROWSER = "playwright"
+CDP_SCOPE = PI_DIR / "bin" / "cdp-scope.mjs"
+
+
+def playwright_mcp_dir() -> Path:
+    """The @playwright/mcp package: $HALO_PLAYWRIGHT_MCP_DIR (the Modal image installs it outside /root, readable by
+    the episode's uid), else pi-harness/node_modules/@playwright/mcp."""
+    return Path(os.environ.get("HALO_PLAYWRIGHT_MCP_DIR") or PI_DIR / "node_modules" / "@playwright" / "mcp")
+
+
+def playwright_mcp_cli() -> Path:
+    d = playwright_mcp_dir()
+    try:
+        v = json.loads((d / "package.json").read_text())["version"]
+    except OSError:
+        raise RuntimeError(f"@playwright/mcp not installed at {d} (npm ci in pi-harness, or set HALO_PLAYWRIGHT_MCP_DIR)")
+    if v != PLAYWRIGHT_MCP_VERSION:
+        raise RuntimeError(f"@playwright/mcp at {d} is {v}, the harness pins {PLAYWRIGHT_MCP_VERSION}")
+    return d / "cli.js"
+
+
+def browser_layer(browser: str = DEFAULT_BROWSER) -> str:
+    """What a row records as its browser layer: "playwright-mcp@<version>" or "halo"."""
+    if browser not in BROWSER_LAYERS:
+        raise ValueError(f"browser layer must be one of {BROWSER_LAYERS}, not {browser!r}")
+    return f"playwright-mcp@{PLAYWRIGHT_MCP_VERSION}" if browser == "playwright" else "halo"
+
+
+def playwright_mcp_args(cdp_endpoint: str) -> list[str]:
+    """Playwright MCP's command-line options: only the CDP endpoint (everything else at its defaults)."""
+    return ["--cdp-endpoint", cdp_endpoint]
+
 
 # System prompt: pi's own default (preamble, tools, rules, docs, cwd), the same for every model. What the model must
 # know about done, the signed-in browser and the `recall` CLI is on the tools, as promptSnippet/promptGuidelines in
@@ -49,13 +95,24 @@ EXTENSION = PI_DIR / "extension" / "halo.ts"
 # i.e. above 32768 - 16384 = 16384 tokens (the owner's ~16k; pi's default reserve), and keeps the newest
 # keepRecentTokens unsummarized (pi's default 20000 would be above the trigger and keep everything). cacheWarming off:
 # no extra requests to the server.
-CONTEXT_WINDOW = 32768
-MAX_OUTPUT_TOKENS = 8192
-PI_SETTINGS = {"compaction": {"enabled": True, "reserveTokens": 16384, "keepRecentTokens": 8000},
+# Frontier rows at (near) native window (research/fair-browser-eval.md): HALO_PI_CONTEXT_WINDOW / HALO_PI_MAX_OUTPUT_TOKENS
+# override both for the whole process; harness_rev hashes them, so such rows group apart from the 32k ones.
+CONTEXT_WINDOW = int(os.environ.get("HALO_PI_CONTEXT_WINDOW") or 32768)
+MAX_OUTPUT_TOKENS = int(os.environ.get("HALO_PI_MAX_OUTPUT_TOKENS") or 8192)
+PI_SETTINGS = {"compaction": {"enabled": True, "reserveTokens": 12288, "keepRecentTokens": 2000},
                "cacheWarming": "off", "retry": {"enabled": True, "maxRetries": 3}}
 
 NUDGE = "Continue: call a tool, or call done when the task is finished."
 MAX_NUDGES = 3
+# No-progress guard (owner, Dec 5: no step limit; stop only an agent that loops without progress). The episode ends
+# when the last LOOP_WINDOW tool calls hold at most LOOP_DISTINCT distinct (name, arguments) pairs.
+LOOP_WINDOW, LOOP_DISTINCT = 12, 3
+
+
+def looping(traj: list[dict]) -> bool:
+    calls = [(tc["function"]["name"], tc["function"].get("arguments"))
+             for m in traj if m.get("role") == "assistant" for tc in (m.get("tool_calls") or [])]
+    return len(calls) >= LOOP_WINDOW and len(set(map(str, calls[-LOOP_WINDOW:]))) <= LOOP_DISTINCT
 TEXT_DONE = re.compile(r'\bdone\s*(?:\(\s*)?(\{.*?\})?\s*\)?\s*\.?\s*$', re.S)
 
 
@@ -112,9 +169,16 @@ BROWSER_TOOLS = BROWSER_TOOLS | {SCREENSHOT_TOOL_DEF["name"]}
 DONE_TOOL = {"name": "done", "parameters": {"status": ["success", "infeasible"], "answer": "string|number|list"}}
 
 
-def pi_settings_dict(screenshots: bool = False) -> dict:
-    """What harness_rev hashes for a pi run (prompt, tools, settings, versions)."""
-    return {**({"screenshot_tool": SCREENSHOT_TOOL_DEF} if screenshots else {}),"extension": _extension_sha(), "recall_cli_note": RECALL_CLI_NOTE, "browser_tools": BROWSER_TOOL_DEFS, "done": DONE_TOOL,
+def pi_settings_dict(screenshots: bool = False, provider: str | None = None, browser: str = DEFAULT_BROWSER) -> dict:
+    """What harness_rev hashes for a pi run (prompt, tools, settings, versions; provider openai-codex: its settings;
+    the browser layer: our tool definitions, or Playwright MCP's version, options and the CDP scope)."""
+    if browser == "playwright":
+        tools = {"browser": browser_layer(browser), "browser_args": playwright_mcp_args("<episode cdp-scope endpoint>"),
+                 "cdp_scope": _file_sha(CDP_SCOPE), "images": screenshots}
+    else:
+        tools = {**({"screenshot_tool": SCREENSHOT_TOOL_DEF} if screenshots else {}), "browser_tools": BROWSER_TOOL_DEFS}
+    return {**tools, **({"codex_settings": CODEX_SETTINGS} if provider == CODEX_PROVIDER else {}),
+            "extension": _extension_sha(), "recall_cli_note": RECALL_CLI_NOTE, "done": DONE_TOOL,
             "settings": PI_SETTINGS, "context_window": CONTEXT_WINDOW, "max_output_tokens": MAX_OUTPUT_TOKENS,
             "pi": pi_version(), "version": PI_HARNESS_VERSION, "nudge": NUDGE}
 
@@ -143,21 +207,115 @@ _ENV_PASS = {"PATH", "LANG", "TERM", "USER", "LOGNAME", "SHELL", "NODE_OPTIONS",
 _SANDBOX_RO = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"]
 
 
-def sandbox_spec(episode_dir: Path, urls: list[str]) -> dict:
+def sandbox_spec(episode_dir: Path, urls: list[str], uid: int | None = None) -> dict:
     """bin/sandbox policy for one episode's bash: read system dirs and the recall CLI, read/write only the episode's
     own folder (work, HOME, TMPDIR) and /dev, TCP connect only to the ports of `urls` (the harness API and the
-    episode's sites): not the browser's debugging port, the recall daemon, the model server or other episodes."""
+    episode's sites): not the browser's debugging port, the recall daemon, the model server or other episodes.
+    `uid` (mode "uid-drop"): the unprivileged uid (and gid) bash runs as."""
     from urllib.parse import urlsplit
 
     ports = sorted({p for u in urls if (p := urlsplit(u).port or (443 if u.startswith("https") else 80))})
-    return {"ro": _SANDBOX_RO + [str(PI_DIR / "bin")], "rw": [str(episode_dir), "/dev"], "connect": ports}
+    # the interpreters bash finds on PATH (this venv's python, its base install, node): Landlock hosts denied them
+    # (pyvenv.cfg, node), which broke python3, node and the recall CLI; uid-drop never restricted them
+    runtimes = {sys.prefix, sys.base_prefix, str(Path(os.path.realpath(node_bin())).parent.parent)}
+    spec = {"ro": _SANDBOX_RO + [str(PI_DIR / "bin"), *sorted(runtimes)], "rw": [str(episode_dir), "/dev"], "connect": ports}
+    if uid is not None:
+        spec.update(uid=uid, gid=uid)
+    return spec
+
+
+# uid-drop: each episode's bash gets its own uid (and gid) from this range, so concurrent episodes (cold and warm of
+# one task) cannot read each other's folders; no passwd entry is needed
+SANDBOX_UID_BASE, SANDBOX_UID_SPAN = 200000, 100000
+_SANDBOX_UIDS: set[int] = set()
+
+
+def _new_sandbox_uid() -> int:
+    while (uid := SANDBOX_UID_BASE + secrets.randbelow(SANDBOX_UID_SPAN)) in _SANDBOX_UIDS:
+        pass
+    _SANDBOX_UIDS.add(uid)
+    return uid
+
+
+def _hidden_paths() -> list[str]:
+    """What an episode's bash must not reach in mode uid-drop: the repo (graders, task generators), the Codex login,
+    the sites' DBs, the recall daemon's DB and card stores."""
+    tmp = Path(tempfile.gettempdir())
+    paths = [PI_DIR.parent, Path.home() / ".codex", *[Path(p) for p in [os.environ.get("CODEX_HOME")] if p]]
+    paths += [*tmp.glob("recall_sites_*"), *tmp.glob("recall_daemon_*")]
+    return [str(p) for p in paths if p.exists()]
+
+
+def uid_drop_leaks(uid: int) -> list[str]:
+    """The hidden paths (_hidden_paths) that `uid` can still list, enter or read, checked as that uid through
+    bin/sandbox itself (test -r / -x use the real uid). Empty when Unix permissions hide them all."""
+    hidden = _hidden_paths()
+    if not hidden:
+        return []
+    script = 'for p in "$@"; do if [ -r "$p" ] || { [ -d "$p" ] && [ -x "$p" ]; }; then echo "$p"; fi; done'
+    r = subprocess.run([str(PI_DIR / "bin" / "sandbox"), "/bin/sh", "-c", script, "sh", *hidden], capture_output=True,
+                       text=True, timeout=30, cwd="/", env={"PATH": "/usr/bin:/bin", "HALO_SANDBOX": json.dumps({"uid": uid, "gid": uid})})
+    if r.returncode != 0:
+        raise RuntimeError(f"sandbox uid-drop failed: {r.stderr.strip()[-300:]}")
+    return r.stdout.split()
+
+
+def uid_unreadable(uid: int, paths: list[str]) -> list[str]:
+    """The paths `uid` cannot read (checked as that uid through bin/sandbox, as uid_drop_leaks)."""
+    script = 'for p in "$@"; do [ -r "$p" ] || echo "$p"; done'
+    r = subprocess.run([str(PI_DIR / "bin" / "sandbox"), "/bin/sh", "-c", script, "sh", *paths], capture_output=True,
+                       text=True, timeout=30, cwd="/", env={"PATH": "/usr/bin:/bin", "HALO_SANDBOX": json.dumps({"uid": uid, "gid": uid})})
+    if r.returncode != 0:
+        raise RuntimeError(f"sandbox uid-drop failed: {r.stderr.strip()[-300:]}")
+    return r.stdout.split()
+
+
+def playwright_mcp_server(episode_dir: Path, work: Path, home: Path, etmp: Path, cdp_endpoint: str,
+                          uid: int | None = None) -> dict:
+    """pi's stdio MCP config for the episode's Playwright MCP: `env -i` (only PATH, HOME, TMPDIR, LANG: no provider
+    key, no PI_HALO_*), then bin/sandbox wherever bash gets one (uid-drop: the episode's uid; Landlock: system dirs,
+    node and the package readable, the episode's folder writable, TCP only to the CDP scope), then node cli.js with
+    playwright_mcp_args. cwd is the agent's work folder: Playwright MCP's workspace root (file upload and saved
+    files stay inside it)."""
+    from urllib.parse import urlsplit
+
+    node = node_bin()
+    cli = playwright_mcp_cli()
+    env = {"PATH": f"{Path(node).parent}:/usr/local/bin:/usr/bin:/bin", "HOME": str(home), "TMPDIR": str(etmp),
+           "LANG": os.environ.get("LANG") or "C.UTF-8"}
+    cmd = [node, str(cli), *playwright_mcp_args(cdp_endpoint)]
+    if sandbox_mode() != "none":
+        pkg_root = cli.parent.parent.parent if cli.parent.parent.name == "@playwright" else cli.parent
+        spec = {"ro": _SANDBOX_RO + [str(Path(os.path.realpath(node)).parent.parent), str(pkg_root)],
+                "rw": [str(episode_dir), "/dev"], "connect": [urlsplit(cdp_endpoint).port]}
+        if uid is not None:
+            spec.update(uid=uid, gid=uid)
+        env["HALO_SANDBOX"] = json.dumps(spec)
+        cmd = [str(PI_DIR / "bin" / "sandbox"), *cmd]
+    return {"command": "/usr/bin/env", "args": ["-i", *(f"{k}={v}" for k, v in env.items()), *cmd], "cwd": str(work)}
+
+
+async def start_cdp_scope(cdp_port: int, context_id: str, allow_dirs: list[str]) -> tuple[asyncio.subprocess.Process, str]:
+    """bin/cdp-scope.mjs for one episode: a CDP endpoint showing only browser context `context_id` of the Chromium on
+    cdp_port. Returns the process (ends when its stdin closes) and the endpoint URL."""
+    proc = await asyncio.create_subprocess_exec(node_bin(), str(CDP_SCOPE), "--upstream", f"http://127.0.0.1:{cdp_port}",
+                                                "--context", context_id, *[a for d in allow_dirs for a in ("--allow-dir", d)],
+                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        port = json.loads(await asyncio.wait_for(proc.stdout.readline(), 30))["port"]
+    except Exception:
+        proc.kill()
+        raise RuntimeError("cdp-scope did not start")
+    return proc, f"http://127.0.0.1:{port}"
 
 
 _SANDBOX_MODE: str | None = None
 
 
 def sandbox_mode() -> str:
-    """"landlock" when bin/sandbox can enforce its policy on this machine, else "none" (macOS, kernels before 6.7)."""
+    """bin/sandbox's mode on this machine: "landlock" (Linux >= 6.7), "uid-drop" (no Landlock but root: bash runs as
+    an unprivileged uid, Unix permissions hide the rest; TCP ports not restricted) or "none" (macOS, kernels before 6.7
+    when not root: bash is unrestricted)."""
     global _SANDBOX_MODE
     if _SANDBOX_MODE is None:
         try:
@@ -168,11 +326,15 @@ def sandbox_mode() -> str:
     return _SANDBOX_MODE
 
 
-def _extension_sha() -> str:
+def _file_sha(path: Path) -> str:
     try:
-        return hashlib.sha256(EXTENSION.read_bytes()).hexdigest()[:16]
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
     except OSError:
         return "missing"
+
+
+def _extension_sha() -> str:
+    return _file_sha(EXTENSION)
 
 
 def pi_version() -> str:
@@ -443,25 +605,56 @@ def node_bin() -> str:
 
 def write_agent_dir(path: Path, *, base_url: str, model: str, temperature: float | None, seed: int | None,
                     max_tokens: int | None = None, api_key_env: str = "OPENAI_API_KEY", images: bool = False,
-                    extra_body: dict | None = None) -> None:
+                    extra_body: dict | None = None, reasoning_effort: str | None = None) -> None:
     """pi's agent dir for one run: the model as a custom OpenAI-compatible provider and the harness settings. The API
     key is read by pi from $api_key_env (never written to the file); "EMPTY" when that is unset (SGLang/vLLM).
     extra_body (collect --extra-body: top_p, provider switches, ...) goes into samplingParams, which pi merges into
-    every request body, as the OpenAI client's extra_body does in the Python loop; its keys win."""
+    every request body, as the OpenAI client's extra_body does in the Python loop; its keys win.
+    reasoning_effort (eval --reasoning-effort, pi's --thinking level): only then does pi send reasoning_effort, the
+    level's name ("off" as "none"), which SGLang hands to Inkling's chat template (none 0.0 ... high 0.9, xhigh/max
+    0.99: "Thinking effort level: X"); without it nothing is sent and the template's default (0.9) applies."""
     sampling = {**({"temperature": temperature} if temperature is not None else {}), **({"seed": seed} if seed is not None else {}),
                 **(extra_body or {})}
+    # The OpenAI API itself (api.openai.com) through pi's Responses provider, as the Codex route is (store false, the
+    # encrypted reasoning carried between calls): its Chat Completions refuses function tools with reasoning_effort
+    # for the gpt-6.x models. Everything else (SGLang/vLLM) speaks Chat Completions.
+    api = "openai-responses" if "api.openai.com" in base_url else "openai-completions"
+    if api == "openai-responses":  # Responses takes no seed (400) and reasoning models no temperature: as the Codex route
+        sampling = dict(extra_body or {})
     models = {"providers": {"halo": {
-        "baseUrl": base_url, "api": "openai-completions", "apiKey": f"${api_key_env}" if os.environ.get(api_key_env) else "EMPTY",
+        "baseUrl": base_url, "api": api, "apiKey": f"${api_key_env}" if os.environ.get(api_key_env) else "EMPTY",
         # Inkling via SGLang: reasoning comes back as reasoning_content and pi sends it back under that field (the
         # chat template renders every earlier turn's reasoning); no reasoning_effort (the Python loop sends none).
-        "compat": {"supportsReasoningEffort": False, "supportsDeveloperRole": False, "maxTokensField": "max_tokens"},
-        "models": [{"id": model, "name": model, "reasoning": True, "input": ["text", "image"] if images else ["text"], "contextWindow": CONTEXT_WINDOW,
+        # The OpenAI API itself (api.openai.com): reasoning models take max_completion_tokens, not max_tokens.
+        "compat": {"supportsReasoningEffort": bool(reasoning_effort), "supportsDeveloperRole": False,
+                   "maxTokensField": "max_completion_tokens" if "api.openai.com" in base_url else "max_tokens"},
+        "models": [{"id": model, "name": model, "reasoning": True,
+                    **({"thinkingLevelMap": {"off": "none", "xhigh": "xhigh", "max": "max"}} if reasoning_effort else {}), "input": ["text", "image"] if images else ["text"], "contextWindow": CONTEXT_WINDOW,
                     "maxTokens": max_tokens or MAX_OUTPUT_TOKENS,
                     "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
                     **({"samplingParams": sampling} if sampling else {})}]}}}
     path.mkdir(parents=True, exist_ok=True)
     (path / "models.json").write_text(json.dumps(models, indent=1))
     (path / "settings.json").write_text(json.dumps(PI_SETTINGS, indent=1))
+
+
+CODEX_PROVIDER = "openai-codex"
+CODEX_SETTINGS = {"transport": "sse"}  # the credential proxy (codex_auth.CodexProxy) relays SSE, not WebSockets
+
+
+def write_codex_agent_dir(path: Path, *, proxy_url: str, account_id: str, model: str,
+                          max_tokens: int | None = None) -> None:
+    """pi's agent dir for an OpenAI model through the ChatGPT subscription (pi's built-in openai-codex provider): the
+    provider routed through the local credential proxy with a placeholder key (codex_auth: the real token stays in
+    the eval process), the model's window and output cap set to the harness's (CONTEXT_WINDOW, compaction as for
+    every model), the harness settings plus SSE. Sampling params are not sent (the Codex API takes none)."""
+    from .codex_auth import placeholder_key
+
+    models = {"providers": {CODEX_PROVIDER: {"baseUrl": proxy_url, "apiKey": placeholder_key(account_id), "modelOverrides": {
+        model: {"contextWindow": CONTEXT_WINDOW, "maxTokens": max_tokens or MAX_OUTPUT_TOKENS}}}}}
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "models.json").write_text(json.dumps(models, indent=1))
+    (path / "settings.json").write_text(json.dumps({**PI_SETTINGS, **CODEX_SETTINGS}, indent=1))
 
 
 async def _read_events(stdout, events: list, responses: dict, settled: asyncio.Event, changed: asyncio.Event, t0: float):
@@ -499,41 +692,97 @@ async def _read_events(stdout, events: list, responses: dict, settled: asyncio.E
 async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, temperature: float | None = 0.0,
                          seed: int | None = None, max_turns: int = 30, max_tokens: int | None = None,
                          keep_dir: str | None = None, api_key_env: str = "OPENAI_API_KEY", screenshots: bool = False,
-                         extra_body: dict | None = None, timeout_s: float | None = None) -> dict:
+                         extra_body: dict | None = None, timeout_s: float | None = None, provider: str | None = None,
+                         reasoning_effort: str | None = None, browser: str = DEFAULT_BROWSER,
+                         plain_browsing: bool = False) -> dict:
     """One episode with pi; returns the same fields as agent.run_episode (plus pi's: compactions, done, tools,
     model_calls, ...). After timeout_s seconds the run is aborted like at the step limit (error "episode timeout"), so
-    the partial trajectory and counts are kept; so they are when anything else in the loop fails."""
+    the partial trajectory and counts are kept; so they are when anything else in the loop fails. provider
+    "openai-codex": `model` is an OpenAI model through the ChatGPT subscription (base_url, api_key_env, temperature,
+    seed and extra_body unused); reasoning_effort is pi's --thinking level (any provider). browser: the browser layer
+    ("playwright": Playwright MCP on the episode's tab; "halo": our browser tools). plain_browsing (default off; external
+    benchmarks, recall_agent/webarena.py): no recall MCP server, no `recall` CLI or RECALL_API, and bash gets no TCP
+    connect at all (not the harness API, not the sites): the agent can only browse. By default a complete reply with
+    text and no tool call ends the episode. An empty reply gets a continuation prompt up to MAX_NUDGES times."""
+    browser_layer(browser)
     server = await episode_server()
     tools = EpisodeTools(env, screenshots=screenshots)
     tok = server.register(tools)
     # always a neutral temp path: the cwd is in pi's system prompt, so a keep_dir named after the task would leak it
-    tmp = Path(tempfile.mkdtemp(prefix="pi_ep_"))
+    # (macOS: under /tmp, not the long $TMPDIR, so Playwright MCP's unix socket path under it fits the 104-byte limit)
+    tmp = Path(tempfile.mkdtemp(prefix="pi_ep_", dir="/tmp" if sys.platform == "darwin" else None))
     agent_dir, work, home, etmp = tmp / "agent", tmp / "work", tmp / "home", tmp / "tmp"
     for d in (work, home, etmp):  # the episode's own HOME and TMPDIR (no /tmp shared with other episodes)
         d.mkdir(exist_ok=True)
-    write_agent_dir(agent_dir, base_url=base_url, model=model, temperature=temperature, seed=seed, max_tokens=max_tokens,
-                    api_key_env=api_key_env, images=screenshots, extra_body=extra_body)
+    bindir, uid = PI_DIR / "bin", None
+    if sandbox_mode() == "uid-drop":  # bash runs as its own uid: it owns work, HOME, TMPDIR and nothing else
+        uid = _new_sandbox_uid()
+        if leaks := uid_drop_leaks(uid):
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError(f"sandbox uid-drop: the agent's uid could read {leaks} (make them private: chmod o-rwx)")
+        os.chmod(tmp, 0o711)  # enter only: the files pi writes here stay private (below)
+        for d in (work, home, etmp):
+            os.chown(d, uid, uid)
+            os.chmod(d, 0o700)
+        os.close(os.open(tmp / "requests.jsonl", os.O_WRONLY | os.O_CREAT, 0o600))  # the extension appends to it
+        bindir = tmp / "bin"  # the recall CLI where the agent's uid can run it (the repo is not readable)
+        bindir.mkdir(mode=0o755)
+        shutil.copy2(PI_DIR / "bin" / "recall", bindir / "recall")
+        os.chmod(bindir / "recall", 0o755)
+        if browser == "playwright" and (unread := uid_unreadable(uid, [str(playwright_mcp_cli())])):
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError(f"sandbox uid-drop: the agent's uid cannot read {unread} (install @playwright/mcp "
+                               "outside the repo and set HALO_PLAYWRIGHT_MCP_DIR)")
+    codex = provider == CODEX_PROVIDER
+    if codex:
+        from .codex_auth import codex_proxy
+        proxy = await codex_proxy()
+        write_codex_agent_dir(agent_dir, proxy_url=proxy.base_url, account_id=proxy.creds.account_id(), model=model,
+                              max_tokens=max_tokens)
+    else:
+        write_agent_dir(agent_dir, base_url=base_url, model=model, temperature=temperature, seed=seed, max_tokens=max_tokens,
+                        api_key_env=api_key_env, images=screenshots, extra_body=extra_body, reasoning_effort=reasoning_effort)
+    if uid is not None:
+        os.chmod(agent_dir, 0o700)
+    scope = None
+    if browser == "playwright":
+        session = env.session
+        if getattr(session, "cdp_port", None) is None:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError("--pi-browser playwright needs the browser's debugging port (recall_backend browser_recall)")
+        ctx_id = (await session.target_info())["browserContextId"]
+        scope, endpoint = await start_cdp_scope(session.cdp_port, ctx_id, [str(work)])
+        browser_mcp = playwright_mcp_server(tmp, work, home, etmp, endpoint, uid)
+    else:
+        browser_mcp = f"{server.base}/mcp/browser/{tok}"
     # pi gets an allowlisted environment only (never the caller's other *_KEY/*_TOKEN/*_SECRET); its bash gets less
     # (extension: no provider key, no PI_HALO_*), inside the sandbox (bin/sandbox: Landlock where available)
     penv = {k: v for k, v in os.environ.items() if k in _ENV_PASS or k.startswith("LC_")}
-    if os.environ.get(api_key_env):
+    if os.environ.get(api_key_env) and not codex:
         penv[api_key_env] = os.environ[api_key_env]  # pi's provider key (models.json apiKey "$<env>")
     penv.update({"HOME": str(home), "TMPDIR": str(etmp), "PI_CODING_AGENT_DIR": str(agent_dir), "PI_OFFLINE": "1",
-                 "PATH": f"{PI_DIR / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
+                 "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
                  "RECALL_API": f"{server.base}/api/{tok}",
-                 "PI_HALO_MCP": json.dumps({"browser": f"{server.base}/mcp/browser/{tok}", "recall": f"{server.base}/mcp/recall/{tok}"}),
+                 "PI_HALO_MCP": json.dumps({"browser": browser_mcp, "recall": f"{server.base}/mcp/recall/{tok}"}),
                  "PI_HALO_SANDBOX_BIN": str(PI_DIR / "bin" / "sandbox"),
-                 "PI_HALO_SANDBOX_SPEC": json.dumps(sandbox_spec(tmp, [server.base, *(getattr(env, "sites", None) or {}).values()]))})
+                 "PI_HALO_SANDBOX_SPEC": json.dumps(sandbox_spec(tmp, [server.base, *(getattr(env, "sites", None) or {}).values()], uid))})
+    if plain_browsing:  # browser only: no recall server, no recall CLI on PATH, no harness API, bash without network
+        del penv["RECALL_API"]
+        penv.update({"PATH": os.environ.get("PATH", ""), "PI_HALO_MCP": json.dumps({"browser": browser_mcp}),
+                     "PI_HALO_SANDBOX_SPEC": json.dumps(sandbox_spec(tmp, [], uid))})
+    penv["PI_HALO_NO_DONE"] = "1"  # Also applies when the extension has the earlier WebArena switch.
+    penv["PI_HALO_CONTEXT"] = str(CONTEXT_WINDOW)  # the extension's max_tokens guard uses the same window
+    penv["PI_HALO_MAX_OUTPUT"] = str(max_tokens or MAX_OUTPUT_TOKENS)  # the guard may raise max_tokens back up to this
     penv["PI_HALO_REQUEST_LOG"] = str(tmp / "requests.jsonl")  # every model call's input, as sent (model_calls)
-    cmd = [node_bin(), str(PI_DIR / PI_CLI), "--mode", "rpc", "--no-session", "--offline", "--model", f"halo/{model}",
-           "--no-extensions", "--extension", "builtin:mcp", "--extension", str(EXTENSION), "--no-context-files",
+    cmd = [node_bin(), str(PI_DIR / PI_CLI), "--mode", "rpc", "--no-session", "--offline", "--model", f"{CODEX_PROVIDER if codex else 'halo'}/{model}",
+           *(["--thinking", reasoning_effort] if reasoning_effort else []), "--exclude-tools", "edit", "--no-extensions", "--extension", "builtin:mcp", "--extension", str(EXTENSION), "--no-context-files",
            "--no-skills", "--no-prompt-templates", "--no-themes"]
     events: list[dict] = []
     responses: dict[str, asyncio.Future] = {}
     settled, changed = asyncio.Event(), asyncio.Event()
     t0 = time.monotonic()
     proc = await asyncio.create_subprocess_exec(*cmd, cwd=work, env=penv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                                stderr=open(tmp / "pi.stderr", "wb"), limit=1 << 24)
+                                                stderr=open(tmp / "pi.stderr", "wb", opener=lambda p, f: os.open(p, f, 0o600)), limit=1 << 24)
     reader = asyncio.ensure_future(_read_events(proc.stdout, events, responses, settled, changed, t0))
     n = 0
 
@@ -560,10 +809,14 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
                 break
             while not settled.is_set():  # the step limit: abort once max_turns model steps are done without `done`
                 changed.clear()
-                c = convert_events(events)
+                c = convert_events(events, no_done=True)
                 if c["n_turns"] >= max_turns and not c["finished"]:
                     await command({"type": "abort"})
                     error = f"max turns ({max_turns}) reached"
+                    break
+                if not c["finished"] and looping(c["trajectory"]):
+                    await command({"type": "abort"})
+                    error = f"no progress: the last {LOOP_WINDOW} tool calls repeat {LOOP_DISTINCT} or fewer distinct calls"
                     break
                 if deadline and time.monotonic() > deadline and not c["finished"]:
                     await command({"type": "abort"})
@@ -577,7 +830,7 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
                 await asyncio.wait_for(settled.wait(), 60)
             if error or proc.returncode is not None or reader.done():
                 break
-            c = convert_events(events)
+            c = convert_events(events, no_done=True)
             if c["finished"] or c["error"]:
                 break
             if c["n_turns"] >= max_turns:
@@ -587,7 +840,7 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
             if nudges >= MAX_NUDGES:
                 error = f"no tool call in {MAX_NUDGES} consecutive turns"
                 break
-            message = NUDGE
+            message = "Continue."
     except Exception as e:  # keep what the episode did so far (the row is still graded and counted)
         error = error or f"harness: {type(e).__name__}: {e}"[:300]
     finally:
@@ -601,11 +854,17 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
         with contextlib.suppress(Exception):
             await asyncio.wait_for(reader, 5)
         server.unregister(tok)
+        if scope is not None:
+            with contextlib.suppress(Exception):
+                scope.stdin.close()
+                await asyncio.wait_for(scope.wait(), 5)
+            if scope.returncode is None:
+                scope.kill()
         requests = _read_requests(tmp / "requests.jsonl")
         if keep_dir:
-            shutil.copytree(tmp, keep_dir, dirs_exist_ok=True)
+            shutil.copytree(tmp, keep_dir, dirs_exist_ok=True, ignore=_sockets)  # Playwright MCP leaves a unix socket
         shutil.rmtree(tmp, ignore_errors=True)
-    out = convert_events(events)
+    out = convert_events(events, no_done=True)
     if error and not out["finished"]:
         out["error"] = out["error"] or error
     if proc.returncode not in (0, None) and not out["finished"] and not out["error"]:
@@ -618,6 +877,11 @@ async def run_pi_episode(env, user_prompt: str, *, base_url: str, model: str, te
     if requests and requests[0].get("tools"):
         out["tools"] = requests[0]["tools"]  # the tool schemas exactly as sent
     return out
+
+
+def _sockets(d: str, names: list[str]) -> list[str]:
+    import stat
+    return [n for n in names if stat.S_ISSOCK(os.lstat(os.path.join(d, n)).st_mode)]
 
 
 # ---------------------------------------------------------------- what the model saw: requests -> segments
@@ -732,7 +996,7 @@ def done_answer(args: dict) -> tuple[str | None, dict]:
     return text, {"status": status, "answer": a}
 
 
-def convert_events(events: list[dict]) -> dict:
+def convert_events(events: list[dict], *, no_done: bool = False) -> dict:
     """pi's RPC/JSON event stream -> eval row fields: the trajectory in OpenAI message format (assistant reasoning
     as reasoning_content, tool-call arguments as JSON strings), model steps (n_turns: assistant replies), tool calls,
     tokens (server-reported; compaction requests included and also given apart), model and tool time."""
@@ -741,7 +1005,7 @@ def convert_events(events: list[dict]) -> dict:
     by_name: Counter = Counter()
     st = {"prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0, "reasoning_chars": 0,
           "model_time_s": 0.0, "n_turns": 0, "max_request_tokens": 0, "compaction_prompt_tokens": 0,
-          "compaction_completion_tokens": 0, "compaction_time_s": 0.0}
+          "compaction_completion_tokens": 0, "compaction_time_s": 0.0, "cost_usd": 0.0}
     answer, done, finished, error, text_done = None, None, False, None, False
     compactions, starts, intervals, comp_start = [], {}, [], None
     trailing = 0
@@ -771,6 +1035,7 @@ def convert_events(events: list[dict]) -> dict:
                 st["reasoning_tokens"] += u.get("reasoning") or 0
                 st["max_request_tokens"] = max(st["max_request_tokens"], (u.get("input") or 0) + (u.get("cacheRead") or 0))
                 st["model_time_s"] += (m.get("durationMs") or 0) / 1000
+                st["cost_usd"] += (u.get("cost") or {}).get("total") or 0  # pi's catalog price (0 for our own servers)
                 blocks = m.get("content") or []
                 am = {"role": "assistant", "content": _text(blocks)}
                 reasoning = "\n".join(b.get("thinking", "") for b in blocks if b.get("type") == "thinking" and b.get("thinking"))
@@ -784,7 +1049,9 @@ def convert_events(events: list[dict]) -> dict:
                     trailing = 0
                 else:
                     trailing += 1
-                    mt = TEXT_DONE.search(am["content"])
+                    if no_done and m.get("stopReason") != "length" and am["content"].strip() and not finished:
+                        answer, finished = am["content"].strip(), True
+                    mt = TEXT_DONE.search(am["content"]) if not no_done else None
                     if mt and not finished:  # a done call written as text: accepted, as in the Python loop
                         try:
                             args = json.loads(mt.group(1)) if mt.group(1) else {}
@@ -807,7 +1074,7 @@ def convert_events(events: list[dict]) -> dict:
             by_name[name] += 1
             if ev.get("toolCallId") in starts:
                 intervals.append((starts.pop(ev["toolCallId"]), ev["_t"]))
-            if name == "done" and not finished and not ev.get("isError"):
+            if not no_done and name == "done" and not finished and not ev.get("isError"):
                 args = (ev.get("result") or {}).get("details") or {}
                 answer, done = done_answer(args if isinstance(args, dict) else {})
                 finished = True
@@ -818,6 +1085,7 @@ def convert_events(events: list[dict]) -> dict:
             u = res.get("usage") or {}
             st["compaction_prompt_tokens"] += (u.get("input") or 0) + (u.get("cacheRead") or 0)
             st["compaction_completion_tokens"] += u.get("output") or 0
+            st["cost_usd"] += (u.get("cost") or {}).get("total") or 0
             if comp_start is not None:
                 st["compaction_time_s"] += ev["_t"] - comp_start
             compactions.append({"reason": ev.get("reason"), "after_message": len(traj), "tokens_before": res.get("tokensBefore"),
@@ -828,8 +1096,9 @@ def convert_events(events: list[dict]) -> dict:
     st["completion_tokens"] += st["compaction_completion_tokens"]
     st["model_time_s"] = round(st["model_time_s"], 3)
     st["compaction_time_s"] = round(st["compaction_time_s"], 3)
+    st["cost_usd"] = round(st["cost_usd"], 6)
     return {"answer": answer, "done": done, "finished": finished, "error": None if finished else error, **st,
             "text_done": text_done, "n_tool_calls": sum(by_name.values()), "tool_calls_by_name": dict(by_name),
-            "n_browser_actions": sum(v for k, v in by_name.items() if k in BROWSER_TOOLS),
+            "n_browser_actions": sum(v for k, v in by_name.items() if k in BROWSER_TOOLS or k.startswith("browser_")),
             "tool_time_s": round(_union(intervals), 3), "n_compactions": len(compactions), "compactions": compactions,
             "trailing_no_tool_turns": trailing, "tools": tools_seen, "trajectory": traj}

@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Sent invitations{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Sent invitations ({{ pager.total }})</h1><table><tr><th>To</th><th>Headline</th><th>Sent</th><th></th></tr>
+{% for x in rows %}<tr><td><a href="/people/{{ x.uid }}">{{ x.name }}</a></td><td>{{ x.headline }}</td><td>{{ x.created }}</td><td><form class="inline" method="post" action="/network/sent/{{ x.id }}/withdraw"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="withdraw-{{ x.id }}">Withdraw</button></form></td></tr>{% endfor %}</table>
+<nav class="pager">{% if pager.next_url %}<a href="{{ pager.next_url }}" rel="next">Next</a>{% endif %}</nav>{% endblock %}

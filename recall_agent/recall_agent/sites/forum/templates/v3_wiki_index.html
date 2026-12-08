@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Wiki · f/{{ forum.name }}{% endblock %}
+{% block content %}<h1>f/{{ forum.name }} wiki</h1><p><a href="/f/{{ forum.name }}">Back to f/{{ forum.name }}</a></p>
+<table><tr><th>Page</th><th>Title</th><th>Revision</th></tr>{% for x in pages %}<tr><td><a href="/f/{{ forum.name }}/wiki/{{ x.slug }}">{{ x.slug }}</a></td><td>{{ x.title }}</td><td>{{ x.rev }}</td></tr>{% endfor %}</table>{% endblock %}

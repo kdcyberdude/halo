@@ -40,7 +40,6 @@ TOOLS = [
         {"card_id": _S, "params": {"type": "object"}}, ["card_id", "params"]),
     _fn("python", "Run Python code in a sandboxed subprocess (20 s timeout, no network). Returns stdout/stderr.",
         {"code": _S}, ["code"]),
-    _fn("done", "Finish the episode. For questions, put the final answer in `answer`.", {"answer": _S}, []),
 ]
 TOOL_NAMES = [t["function"]["name"] for t in TOOLS]
 BROWSER_TOOLS = {"browser_open", "browser_click", "browser_type", "browser_select", "browser_snapshot"}
@@ -78,8 +77,17 @@ class ToolEnv:
         self.session, self.store, self.sites = session, store, sites or {}
         self.done, self.answer = False, None
         self.n_replays = self.n_replay_failures = 0
+        self._browser_lock = asyncio.Lock()
 
     async def call(self, name: str, args: dict) -> str:
+        # One page per episode: browser calls from one turn (pi runs a turn's tool calls in parallel) go one at a time,
+        # else a second navigation aborts the first (ERR_ABORTED) and the agent concludes the page is unreachable.
+        if name in BROWSER_TOOLS:
+            async with self._browser_lock:
+                return await self._call(name, args)
+        return await self._call(name, args)
+
+    async def _call(self, name: str, args: dict) -> str:
         s = self.session
         try:
             if name == "browser_open":
@@ -122,9 +130,7 @@ class ToolEnv:
                         f"response: {r['response']}")
             if name == "python":
                 return await run_python(args["code"])
-            if name == "done":
-                self.done, self.answer = True, args.get("answer")
-                return "episode finished"
+
             return f"error: unknown tool {name!r}; available: {TOOL_NAMES}"
         except KeyError as e:
             return f"error: missing argument {e}"

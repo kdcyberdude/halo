@@ -1,0 +1,18 @@
+{% extends "v3_base.html" %}{% block title %}{{ d.subject or 'Draft' }}{% endblock %}
+{% block main %}<h1 id="draft-subject">{{ d.subject or '(no subject)' }}</h1>
+<p id="draft-status">Status: <b>{{ d.status }}</b>{% if d.status == 'scheduled' %} · scheduled for <span id="send-at">{{ d.send_at }}</span>{% elif d.status == 'sent' %} · sent {{ d.send_at }}{% endif %}</p>
+<p>To: <span id="draft-to">{{ d.to_addr }}</span>{% if d.cc %} · Cc: <span id="draft-cc">{{ d.cc }}</span>{% endif %}</p>
+{% if orig %}<p class="muted">{{ 'Forward of' if d.forward_of else 'In reply to' }}: <a href="/m/{{ orig.id }}">{{ orig.subject }}</a> ({{ orig.sender_email }}){% for a in atts %} · 📎 {{ a.filename }}{% endfor %}</p>{% endif %}
+<div class="card" id="draft-body">{{ d.body }}</div>
+{% if d.status == 'draft' %}
+<form method="post" action="/drafts/{{ d.id }}" id="edit-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rev" value="{{ d.rev }}">
+<label>To <input name="to" value="{{ d.to_addr }}" size="60"></label><label>Cc <input name="cc" value="{{ d.cc or '' }}" size="60"></label>
+<label>Subject <input name="subject" value="{{ d.subject }}" size="60"></label><label>Message<br><textarea name="body">{{ d.body }}</textarea></label>
+<button type="submit" id="update-draft">Save changes</button></form>
+<form class="inline" method="post" action="/drafts/{{ d.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="discard-draft">Discard draft</button></form>{% endif %}
+{% if d.status in ('draft', 'scheduled') %}
+<form method="post" action="/drafts/{{ d.id }}/send" id="send-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rev" value="{{ d.rev }}"><button type="submit" id="send-now">Send now</button></form>
+<form method="post" action="/drafts/{{ d.id }}/send" id="schedule-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rev" value="{{ d.rev }}">
+<label style="display:inline">{{ 'Reschedule to' if d.status == 'scheduled' else 'Schedule send' }} <input type="datetime-local" name="send_at" id="send-at-input">{% if tz %} <small>(your time zone, {{ tz }})</small>{% endif %}</label> <button type="submit" id="schedule-btn">{{ 'Reschedule' if d.status == 'scheduled' else 'Schedule' }}</button></form>{% endif %}
+{% if d.status == 'scheduled' %}<form method="post" action="/drafts/{{ d.id }}/cancel"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rev" value="{{ d.rev }}"><button type="submit" id="cancel-send">Cancel send</button></form>{% endif %}
+{% endblock %}

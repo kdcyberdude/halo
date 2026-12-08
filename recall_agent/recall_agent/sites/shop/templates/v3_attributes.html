@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Update attributes{% endblock %}
+{% block content %}<h1>Update attributes of {{ rows|length }} product(s)</h1><ul>{% for p in rows %}<li>{{ p.sku }} {{ p.name }} (featured: {{ 'yes' if p.featured else 'no' }})</li>{% endfor %}</ul>
+<form method="post" action="/admin/products/attributes"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="sel" value="{{ sel }}">
+<label>Featured <select name="featured" id="featured"><option value="">(no change)</option><option value="1">Yes</option><option value="0">No</option></select></label><button type="submit">Save attributes</button></form>{% endblock %}

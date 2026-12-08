@@ -1,0 +1,23 @@
+{% extends "layout.html" %}{% block title %}{{ {'playbook': 'Hiring playbook', 'referrals': 'Referral policy', 'no-poach': 'No-poach list'}[page] }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p>{% if page == 'playbook' %}<h1>Hiring playbook</h1><div id="playbook">
+<h2>Screening new applicants (stage Applied)</h2><p>Go through the rules in order; the first rule that applies decides.</p><ol>
+<li>The applicant needs visa sponsorship and the posting does not offer it: reject with reason "Work authorization".</li>
+<li>The applicant has fewer years of experience than the posting's minimum: reject with reason "Experience". Exception: referred applicants (source Referral) may be up to 1 year short; they go on to the next rules.</li>
+<li>The applicant's expected salary is more than 10% above the top of the posting's salary range: reject with reason "Compensation".</li>
+<li>Everyone else moves to Phone Screen.</li></ol>
+<h2>Decisions after interviews (stage Interview)</h2><p>Only submitted scorecards from the posting's interview panel count: drafts are ignored, and so are scorecards from colleagues who shadowed the interview but are not on the panel. If a panel interviewer submitted more than one scorecard for the candidate, only their most recent one counts. The first rule that applies decides.</p><ol>
+<li>Any "Strong no": reject with reason "Interview".</li><li>Fewer than 2 scorecards: leave the candidate in Interview.</li>
+<li>Average rating 3.0 or higher: move to Offer.</li><li>Average rating below 2.5: reject with reason "Interview".</li><li>Otherwise leave the candidate in Interview.</li></ol>
+<h2>Booking phone screens</h2><ol><li>Book candidates oldest application first, each into the earliest free slot (date and time) of the posting's interview panel. If several panel interviewers are free at that time, book the one whose name comes first alphabetically.</li>
+<li>No interviewer does more than 2 interviews on one day; interviews already on the calendar count.</li>
+<li>If no slot is left in the calendar, leave the candidate unbooked.</li></ol></div>
+{% elif page == 'referrals' %}<h1>Referral policy</h1><div id="referral-policy"><h2>Referring someone</h2><ol>
+<li>You can refer people who have been your 1st-degree connection for at least 90 days (see the connection date in My Network or on their profile).</li>
+<li>Only for open postings.</li><li>Not for a posting the person has already applied to.</li>
+<li>Each employee refers at most 2 people per posting per calendar month, counting the referrals already made this month.</li>
+<li>Handle referral requests oldest first; decline the requests you can't refer.</li></ol>
+<h2>Referral bonus</h2><ol><li>By posting level: L3 $1,000; L4 $2,000; L5 $3,000; L6 $5,000.</li>
+<li>Paid for hires from a referral once the hire has completed 90 days with {{ co.name }} (start date plus 90 days is on or before today, and the hire did not leave before that).</li>
+<li>No bonus when the referrer was the posting's recruiter, or when the candidate had applied before the referral was made.</li>
+<li>Rehires (people who worked at {{ co.name }} before, see their Experience) earn half the bonus.</li></ol></div>
+{% else %}<h1>No-poach list</h1><p>We never source candidates from our clients:</p><ul id="no-poach">{% for c in rows %}<li><a href="/companies/{{ c.id }}">{{ c.name }}</a></li>{% endfor %}</ul>{% endif %}{% endblock %}

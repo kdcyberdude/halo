@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}{{ pool.name }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>{{ pool.name }}</h1><table><tr><th>Person</th><th>Headline</th><th>City</th><th>Added</th></tr>
+{% for x in rows %}<tr><td><a href="/people/{{ x.id }}">{{ x.name }}</a></td><td>{{ x.headline }}</td><td>{{ x.city }}</td><td>{{ x.added }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

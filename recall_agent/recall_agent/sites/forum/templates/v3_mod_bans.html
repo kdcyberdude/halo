@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}Banned users · f/{{ forum.name }}{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/mod">Mod tools</a></p><h1>Banned users · f/{{ forum.name }}</h1>
+<table id="bans"><tr><th>Member</th><th>Reason</th><th>Note</th><th>Banned on</th><th>Expires</th><th></th></tr>{% for b in rows %}<tr><td><a href="/u/{{ b.username }}">{{ b.username }}</a></td><td>{{ b.reason }}</td><td>{{ b.note }}</td><td>{{ b.created }}</td><td>{{ b.expires }}</td>
+<td><button id="lift-{{ b.user_id }}" onclick="api('/api/mod/forums/{{ forum.id }}/bans/{{ b.user_id }}/lift',{}).then(j=>{if(j)this.disabled=true})">Lift ban</button></td></tr>{% else %}<tr><td colspan="6">Nobody is banned.</td></tr>{% endfor %}</table>
+<h2>Ban a member</h2><form method="post" action="/f/{{ forum.name }}/mod/bans" id="ban-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Username <input name="username" id="ban-username"></label><label>Length <select name="days" id="ban-days">{% for v, label in days %}<option value="{{ v }}">{{ label }}</option>{% endfor %}</select></label>
+<label>Reason <select name="reason" id="ban-reason">{% for x in reasons %}<option>{{ x }}</option>{% endfor %}</select></label><label>Note (shown to the member) <input name="note" id="ban-note" size="50"></label>
+<button type="submit" id="ban-submit">Review ban</button></form>{% endblock %}

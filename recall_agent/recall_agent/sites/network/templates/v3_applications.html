@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}My applications{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>My applications</h1><table><tr><th>Job</th><th>Company</th><th>Status</th><th>Date</th></tr>
+{% for a in rows %}<tr><td><a href="/jobs/{{ a.job_id }}">{{ a.title }}</a></td><td>{{ a.company }}</td><td>{% if a.status == 'draft' %}<a href="/applications/{{ a.id }}">Draft</a>{% else %}{{ a.status|capitalize }}{% endif %}</td><td>{{ a.created }}</td></tr>{% else %}<tr><td colspan="4">No applications yet.</td></tr>{% endfor %}</table>{% endblock %}

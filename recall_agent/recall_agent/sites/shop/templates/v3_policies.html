@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Policies{% endblock %}
+{% block content %}<h1>Store policies</h1><p><a href="/admin">« Admin dashboard</a></p><ul id="policies">{% for p in rows %}<li><a href="/admin/policies/{{ p.slug }}">{{ p.title }}</a></li>{% endfor %}</ul>{% endblock %}

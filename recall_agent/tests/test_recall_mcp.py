@@ -8,13 +8,14 @@ import re
 import statistics
 import time
 from urllib.parse import unquote, urlsplit
+from unittest.mock import AsyncMock
 
 import pytest
 
 from test_harness import ORDERS, login, make_site, serve
 from recall_agent.harness import browser, replay as replay_mod
 from recall_agent.harness.browser import BrowserPool
-from recall_agent.harness.recall_client import BROWSER_RECALL, page_js
+from recall_agent.harness.recall_client import BROWSER_RECALL, RecallMCP, page_js
 from recall_agent.harness.recorder import RecallStore, Recorder, render_card
 from recall_agent.harness.replay import _pattern_re, ack_pattern, replay, signal_ok
 from recall_agent.harness.tools import TOOLS, ToolEnv
@@ -80,6 +81,19 @@ def test_page_js_one_source():
     js = page_js()
     assert browser.PAGE_JS == js["PAGE_JS"] and js["PAGE_JS"] in browser._SNAPSHOT_JS
     assert replay_mod._RENDER_JS == js["RENDER_JS"] and js["PAGE_JS"] in js["RENDER_JS"]
+
+
+def test_live_recall_bind_requires_matching_daemon():
+    async def go():
+        client = RecallMCP("http://127.0.0.1:1/mcp")
+        client.rpc = AsyncMock(return_value={"ok": True, "live": True})
+        with pytest.raises(RuntimeError, match="did not enable live recording"):
+            await client.bind(target_id="test", write_store="test", live=True)
+        client.rpc.return_value["live_version"] = "episode-v1"
+        assert (await client.bind(target_id="test", write_store="test", live=True))["live"]
+        assert (await client.bind(target_id="test"))["ok"]
+
+    asyncio.run(go())
 
 
 # ---------------------------------------------------------------- daemon on a local fake site
@@ -375,3 +389,27 @@ def test_eval_warm_and_cold_same_under_both_backends(tmp_path, monkeypatch):
         first_tool = [re.sub(r"e\.g\. [^;)\n]*", "e.g. X", _norm(next(m["content"] for m in r["trajectory"]
                                                                        if m.get("role") == "tool"))) for r in (a, b)]
         assert first_tool[0] == first_tool[1] and ("card " in first_tool[0]) == (a["condition"] == "warm")
+
+
+def test_daemon_crash_is_reported_with_exit_code_and_kept_log(tmp_path, monkeypatch):
+    """A daemon that dies at startup (e.g. better-sqlite3 built for another Node segfaults) fails fast with its exit
+    code and the log it points to still on disk, under $PI_NODE rather than whatever `node` is first on PATH."""
+    import shutil
+    from recall_agent.harness import recall_client
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    fake = tmp_path / "br"
+    (fake / "daemon").mkdir(parents=True)
+    (fake / "node_modules").mkdir()
+    (fake / "daemon" / "index.js").write_text("console.log('loading addon'); process.kill(process.pid, 'SIGSEGV');")
+    monkeypatch.setattr(recall_client, "BROWSER_RECALL", fake)
+    monkeypatch.setenv("PI_NODE", node)
+    monkeypatch.setenv("PATH", "/nonexistent")  # must not matter: the daemon runs under $PI_NODE
+    d = recall_client.Daemon(cdp_port=9, workdir=str(tmp_path / "w"))
+    (tmp_path / "w").mkdir()
+    t = time.time()
+    with pytest.raises(RuntimeError, match=r"(?s)exited with code -11.*npm rebuild.*loading addon") as e:
+        d.start(timeout=20)
+    assert time.time() - t < 10 and node in str(e.value)
+    assert "loading addon" in (tmp_path / "w" / "daemon.log").read_text()

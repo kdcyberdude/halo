@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Rules · f/{{ forum.name }}{% endblock %}
+{% block content %}{% include "v3_forum_nav.html" %}<h1>Rules of f/{{ forum.name }}</h1>
+<ol id="rules">{% for x in rules %}<li id="rule-{{ x.num }}"><b>{{ x.title }}</b><p>{{ x.body }}</p></li>{% endfor %}</ol>
+<p class="muted" id="rules-footer">{{ footer }}</p>{% endblock %}

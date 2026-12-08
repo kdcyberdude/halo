@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}{{ w.title }} · Wiki · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>{{ w.title }}</h1><div class="card" id="wiki-body" style="white-space:pre-wrap">{{ w.body }}</div>{% endblock %}

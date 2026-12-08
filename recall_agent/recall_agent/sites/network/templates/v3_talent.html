@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Talent pools{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Talent pools</h1><ul>{% for t in pools %}<li><a href="/talent/{{ t.id }}">{{ t.name }}</a> · {{ t.n }} people</li>{% endfor %}</ul><p class="muted">Add people from their profile page.</p>{% endblock %}

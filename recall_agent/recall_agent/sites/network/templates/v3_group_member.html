@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}{{ m.name }} · {{ g.name }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1><a href="/people/{{ m.user_id }}">{{ m.name }}</a> · <a href="/groups/{{ g.id }}">{{ g.name }}</a></h1><p>{{ m.role|capitalize }} · <span id="member-status">{{ m.status }}</span> · joined {{ m.joined }}</p>
+<h2>Posts in this group</h2><table id="member-posts"><tr><th>Post</th><th>Date</th><th>Status</th></tr>{% for p in posts %}<tr><td>{{ p.body }}</td><td>{{ p.created }}</td><td>{{ p.status }}</td></tr>{% else %}<tr><td colspan="3">No posts.</td></tr>{% endfor %}</table>
+{% if m.status == 'active' and m.role != 'admin' %}<form method="post" action="/groups/{{ g.id }}/members/{{ m.user_id }}/ban"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="ban-btn">Ban from group</button></form>{% endif %}{% endblock %}

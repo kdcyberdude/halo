@@ -1,0 +1,12 @@
+{% extends "layout.html" %}{% block title %}Post a campus role{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><p><a href="/hiring/campus">« Campus recruiting</a></p><h1>Post a campus role</h1>
+<form method="post" action="/hiring/campus" id="posting-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Title <input name="title" size="40"></label>
+<label>Team <select name="team">{% for t in teams %}<option>{{ t }}</option>{% endfor %}</select></label>
+<label>Type <select name="employment"><option>Internship</option><option>Part-time</option><option>Full-time</option></select></label>
+<label>City <input name="city" size="20"></label>
+<label>Workplace <select name="workplace"><option>On-site</option><option>Hybrid</option><option>Remote</option></select></label>
+<label>Pay in $ (per hour; per year for full-time) <input name="pay" size="10"></label>
+<label>Minimum years of experience <input name="min_years" type="number" min="0" value="0"></label>
+<label>Application deadline <input name="deadline" type="date"></label>
+<button type="submit">Save draft</button></form>{% endblock %}

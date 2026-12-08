@@ -33,13 +33,13 @@ How to work:
    recall_replay per target item). Batch independent reads too: open every page you already know you need (detail
    pages, list pages, searches) in one turn. When you know a page's URL pattern, open the search/filter URL
    (e.g. ?q=word&page=2) instead of typing into a search box.
-5. `check_passed: True` means the action succeeded: do not open pages to verify it. Call done right after the last
+5. `check_passed: True` means the action succeeded: do not open pages to verify it. Reply to the user after the last
    replay batch, as soon as every target is handled.
 6. Never re-open a page you already read. Old snapshots are shortened to a one-line digest (title, url, ids)
    marked "already read"; use what you learned from them.
-7. When finished, call done. For a question, put only the final answer in done's `answer`.
+7. When finished, reply to the user. For a question, give the requested answer.
 8. If the task cannot be done as stated (for example the item or user it names does not exist), change nothing and
-   call done with an `answer` that says it is not possible and why."""
+   explain why it is not possible in your reply."""
 
 _DIGEST_IDS = re.compile(r"-> (/\S*\d\S*)|(?<![\w])#([\w-]*\d[\w-]*)")
 
@@ -269,7 +269,7 @@ def to_wire(messages: list[dict]) -> list[dict]:
 
 
 MAX_NUDGES = 3
-TEXT_DONE = re.compile(r'\bdone\s*(?:\(\s*)?(\{.*?\})?\s*\)?\s*\.?\s*$', re.S)
+TEXT_DONE = re.compile(r'\bdone\s*(?:\(\s*)?(\{.*?\})?\s*\)?\s*\.?\s*$', re.S)  # Archived transcript parser.
 
 
 async def run_episode(client: AsyncOpenAI, model: str, env: ToolEnv, user_prompt: str, *, temperature: float = 0.0,
@@ -320,21 +320,14 @@ async def run_episode(client: AsyncOpenAI, model: str, env: ToolEnv, user_prompt
                                 for tc in msg.tool_calls]
         messages.append(am)
         if not msg.tool_calls:
-            m = TEXT_DONE.search(am["content"])
-            if m:  # a done call written as text (some servers' tool parsers miss it): accept it, same rule for every model
-                try:
-                    args = json.loads(m.group(1)) if m.group(1) else {}
-                except json.JSONDecodeError:
-                    args = {}
-                by_name["done"] += 1
-                st["text_done"] = True
-                await env.call("done", args if isinstance(args, dict) else {})
+            if resp.choices[0].finish_reason != "length" and am["content"].strip():
+                env.answer, env.done = am["content"].strip(), True
                 break
             nudges += 1
             if nudges >= MAX_NUDGES:
                 st["error"] = f"no tool call in {MAX_NUDGES} consecutive turns"
                 break
-            messages.append({"role": "user", "content": "Continue: call a tool, or call done when the task is finished."})
+            messages.append({"role": "user", "content": "Continue."})
             continue
         nudges = 0
         for tc in am["tool_calls"]:

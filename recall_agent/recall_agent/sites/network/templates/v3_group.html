@@ -1,0 +1,11 @@
+{% extends "layout.html" %}{% block title %}{{ g.name }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>{{ g.name }}</h1><p>{{ g.about }} · {{ n }} members</p><p>Admins: {% for a in admins %}<a href="/people/{{ a.id }}">{{ a.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>
+<p><a href="/groups/{{ g.id }}/requests" id="requests-link">Membership requests</a> · <a href="/groups/{{ g.id }}/queue" id="queue-link">Posts to review</a> · <a href="/groups/{{ g.id }}/members" id="members-link">Members</a></p>
+<h2>Group rules</h2><div id="rules"><p>Membership question: "{{ g.question }}"</p><h3>Membership</h3><ol>
+<li>We admit people who currently work at a company in the {{ inds|join(' or ') }} industry (see the company's page).</li>
+<li>Recruiters, Sales Leads and Account Executives are admitted only if they are a 1st-degree connection of yours.</li>
+<li>Requests that leave the membership question unanswered are declined.</li><li>People banned from the group are declined.</li>
+<li>Decline every request that does not meet these rules.</li></ol>
+<h3>Posting</h3><ol><li>Posts with a link are removed, unless the author is an admin of the group.</li>
+<li>Promotional posts (a promo code, a discount, or "DM me") are removed.</li><li>Everything else is approved.</li>
+<li>A member with 3 or more removed posts in this group, counting the ones you remove now, is banned from the group.</li></ol></div>{% endblock %}

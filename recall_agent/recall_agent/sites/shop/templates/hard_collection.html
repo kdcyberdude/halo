@@ -1,0 +1,7 @@
+{% extends "layout.html" %}{% block title %}{{ co.name }}{% endblock %}
+{% block content %}<p><a href="/admin/collections">« Collections</a></p><h1>{{ co.name }}</h1>
+<form method="post" action="/admin/collections/{{ co.id }}/items" id="add-item-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Add a product by SKU <input name="sku" id="add-sku" size="12"></label> <button type="submit">Add to collection</button></form>
+<h2>{{ items|length }} products</h2><table><tr><th></th><th>SKU</th><th>Name</th><th>Category</th><th>Added</th><th></th></tr>
+{% for p in items %}<tr id="item-{{ p.id }}"><td>{% if p.photo %}<img src="{{ p.photo }}" width="64" height="64" alt="Photo of {{ p.name }}">{% endif %}</td><td>{{ p.sku }}</td><td>{{ p.name }}</td><td>{{ p.category }}</td><td>{{ p.added }}</td>
+<td><form method="post" action="/admin/collections/{{ co.id }}/items/{{ p.id }}/remove"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Remove</button></form></td></tr>{% else %}<tr><td colspan="6">No products yet.</td></tr>{% endfor %}</table>{% endblock %}

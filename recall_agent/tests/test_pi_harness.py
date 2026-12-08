@@ -85,6 +85,15 @@ def test_convert_events_error_text_done_and_nudges():
     assert r["finished"] and r["text_done"] and r["answer"] == "42" and r["tool_calls_by_name"] == {"done": 1}
 
 
+def test_complete_assistant_reply_ends_the_episode():
+    events = EVENTS[:2] + [_asst([{"type": "text", "text": "Partial reply"}], stop="length")]
+    assert not convert_events(events, no_done=True)["finished"]
+    events.append(_asst([{"type": "text", "text": "Updated the request."}], stop="stop"))
+    row = convert_events(events, no_done=True)
+    assert row["finished"] and row["answer"] == "Updated the request."
+    assert row["n_tool_calls"] == 0
+
+
 def test_done_answer():
     assert done_answer({"answer": "Ann Lee"}) == ("Ann Lee", {"status": "success", "answer": "Ann Lee"})
     assert done_answer({"answer": 12.5})[0] == "12.5"
@@ -100,7 +109,7 @@ def test_agent_dir_and_harness_rev(tmp_path):
     assert m["compat"]["supportsReasoningEffort"] is False and m["api"] == "openai-completions"
     assert m["models"][0]["contextWindow"] == 32768 and m["models"][0]["samplingParams"] == {"temperature": 0.0, "seed": 7}
     s = json.loads((tmp_path / "settings.json").read_text())
-    assert s["compaction"]["reserveTokens"] == 16384 and s["compaction"]["keepRecentTokens"] < 16384
+    assert s["compaction"]["reserveTokens"] == 12288 and s["compaction"]["keepRecentTokens"] < 12288
     from recall_agent.eval import harness_rev
     assert harness_rev("pi") == harness_rev("pi") != harness_rev()
 
@@ -209,13 +218,15 @@ def _fake_model(script):
     async def chat(request):
         body = await request.json()
         requests.append(body)
-        reasoning, calls = script[min(len(requests), len(script)) - 1]
+        reasoning, calls, *content = script[min(len(requests), len(script)) - 1]
 
         def chunks():
             def c(delta, finish=None):
                 return "data: " + json.dumps({"id": "x", "object": "chat.completion.chunk", "model": "mini",
                                               "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
             yield c({"role": "assistant", "reasoning_content": reasoning})
+            if content:
+                yield c({"content": content[0]})
             for i, (name, args) in enumerate(calls):
                 yield c({"tool_calls": [{"index": i, "id": f"call_{len(requests)}_{i}", "type": "function",
                                          "function": {"name": name, "arguments": json.dumps(args)}}]})
@@ -237,7 +248,7 @@ def test_pi_episode_end_to_end(tmp_path):
     script = [("Read the page first.", [("mcp__browser__browser_snapshot", {})]),
               ("Click and check the recall CLI.", [("mcp__browser__browser_click", {"ref": "e1"}),
                                                    ("bash", {"command": "recall replay shop.cancel '{\"order_id\": 7}'"})]),
-              ("All done.", [("done", {"status": "success", "answer": [3, "x"]})])]
+              ("The order is cancelled.", [], "3, x")]
     app, requests = _fake_model(script)
     env = FakeEnv()
 
@@ -249,7 +260,7 @@ def test_pi_episode_end_to_end(tmp_path):
             await asyncio.sleep(0.02)
         try:
             return await pi_agent.run_pi_episode(env, "Task: cancel order 7\nLimit: 10 steps.", base_url=f"http://127.0.0.1:{port}/v1",
-                                                 model="mini", temperature=0.0, seed=1, max_turns=10, keep_dir=str(tmp_path / "ep"),
+                                                 model="mini", browser="halo", temperature=0.0, seed=1, max_turns=10, keep_dir=str(tmp_path / "ep"),
                                                  extra_body={"top_p": 0.9, "chat_template_kwargs": {"x": 1}})
         finally:
             server.should_exit = True
@@ -258,17 +269,16 @@ def test_pi_episode_end_to_end(tmp_path):
 
     r = asyncio.run(go())
     assert r["finished"] and r["error"] is None and r["answer"] == "3, x", r
-    assert r["n_turns"] == 3 and r["tool_calls_by_name"] == {"browser_snapshot": 1, "browser_click": 1, "bash": 1, "done": 1}
+    assert r["n_turns"] == 3 and r["tool_calls_by_name"] == {"browser_snapshot": 1, "browser_click": 1, "bash": 1}
     assert r["n_replays"] == 1  # the bash script's replay went through the episode's ToolEnv
     assert (r["prompt_tokens"], r["completion_tokens"], r["reasoning_tokens"]) == (6000, 150, 60)
     names = {t["function"]["name"] for t in r["tools"]}  # pi's built-in MCP, exposure direct: mcp__<server>__<tool>
     assert {"mcp__browser__browser_navigate", "mcp__browser__browser_click", "mcp__recall__recall_lookup",
-            "mcp__recall__recall_replay", "done", "bash", "read"} <= names
-    assert not {"codemode", "tool_search"} & names  # direct: declared as tools, not behind a code tool
+            "mcp__recall__recall_replay", "bash", "read"} <= names
+    assert not {"codemode", "tool_search", "done"} & names
     desc = {t["function"]["name"]: t["function"]["description"] for t in r["tools"]}
     assert "already signed in" in desc["mcp__browser__browser_navigate"]  # facts in the server's tool descriptions
     assert "`recall` command uses the browser's signed-in session" in desc["mcp__recall__recall_lookup"]
-    assert 'change nothing, and give the reason' in desc["done"]
     # every tool named in a description or schema is a tool pi declared, under that exact name
     import re
     mentioned = set(re.findall(r"(?<![\w])(?:mcp__\w+?__)?(?:browser|recall)_[a-z_]+", json.dumps(r["tools"])))
@@ -280,7 +290,7 @@ def test_pi_episode_end_to_end(tmp_path):
     # reasoning back under reasoning_content (the Inkling template renders it)
     last = requests[-1]
     sp = last["messages"][0]["content"]
-    assert "done: End the task and give the reply to the user" in sp
+    assert "done: End the task" not in sp
     assert "<cwd>" in sp and "pi_ep_" in sp  # pi's sections, with the neutral temp cwd
     (tmp_path / "system_prompt.txt").write_text(sp)
     assert "reasoning_effort" not in last and last["temperature"] == 0.0 and last["seed"] == 1
@@ -298,8 +308,9 @@ def test_pi_episode_end_to_end(tmp_path):
     flat = lambda msgs: [pi_agent._canon(pi_agent._sent(m)[0]) for m in msgs]
     for j, req in enumerate(requests):
         assert flat(seg["prompt"] + seg["completion"][:seg["calls"][j]]) == flat(req["messages"])
-    assert seg["completion"][-1]["tool_calls"][0]["function"]["name"] == "done"
-    assert seg["completion"][-1]["reasoning_content"] == "All done."
+    assert not seg["completion"][-1].get("tool_calls")
+    assert seg["completion"][-1]["content"] == "3, x"
+    assert seg["completion"][-1]["reasoning_content"] == "The order is cancelled."
     assert r["tools"] == requests[0]["tools"]  # the schemas as sent
     (tmp_path / "tools.json").write_text(json.dumps(r["tools"], indent=1))
 
@@ -318,7 +329,7 @@ def test_pi_episode_nudges_then_step_limit(tmp_path):
         while not server.started:
             await asyncio.sleep(0.02)
         try:
-            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini",
+            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", browser="halo",
                                                  max_turns=max_turns)
         finally:
             server.should_exit = True
@@ -327,14 +338,15 @@ def test_pi_episode_nudges_then_step_limit(tmp_path):
 
     r = asyncio.run(go(10))
     assert not r["finished"] and r["error"] == "no tool call in 3 consecutive turns" and r["n_turns"] == 3
-    assert [m["content"] for m in r["trajectory"] if m["role"] == "user"][1:] == [pi_agent.NUDGE] * 2
+    assert [m["content"] for m in r["trajectory"] if m["role"] == "user"][1:] == ["Continue."] * 2
     r = asyncio.run(go(2))
     assert r["error"] == "max turns (2) reached" and r["n_turns"] == 2
 
 
 @needs_pi
-def test_pi_episode_timeout_keeps_the_partial_run():
+def test_pi_episode_timeout_keeps_the_partial_run(monkeypatch):
     import uvicorn
+    monkeypatch.setattr(pi_agent, "LOOP_WINDOW", 10_000)  # the fake model repeats one call: test the timeout, not the loop guard
     from recall_agent.eval import episode_end
     from recall_agent.harness.recall_client import free_port
 
@@ -347,7 +359,7 @@ def test_pi_episode_timeout_keeps_the_partial_run():
         while not server.started:
             await asyncio.sleep(0.02)
         try:
-            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini",
+            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", browser="halo",
                                                  max_turns=100, timeout_s=15)
         finally:
             server.should_exit = True
@@ -529,7 +541,7 @@ def test_pi_episode_screenshot_tool_sends_the_image(tmp_path):
     env = FakeEnv()
     env.session = SimpleNamespace(page=Page())
     shot = "mcp__browser__browser_take_screenshot"
-    app, requests = _fake_model([("Look.", [(shot, {})]), ("Again.", [(shot, {})]), ("Seen.", [("done", {"answer": "ok"})])])
+    app, requests = _fake_model([("Look.", [(shot, {})]), ("Again.", [(shot, {})]), ("Seen.", [], "ok")])
 
     async def go(screenshots):
         port = free_port()
@@ -538,7 +550,7 @@ def test_pi_episode_screenshot_tool_sends_the_image(tmp_path):
         while not server.started:
             await asyncio.sleep(0.02)
         try:
-            return await pi_agent.run_pi_episode(env, "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini",
+            return await pi_agent.run_pi_episode(env, "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", browser="halo",
                                                  max_turns=5, screenshots=screenshots)
         finally:
             server.should_exit = True
@@ -547,7 +559,7 @@ def test_pi_episode_screenshot_tool_sends_the_image(tmp_path):
 
     r = asyncio.run(go(True))
     assert r["finished"] and r["n_screenshots"] == 2 and r["n_browser_actions"] == 2
-    assert r["tool_calls_by_name"] == {"browser_take_screenshot": 2, "done": 1}  # counted without the mcp__ prefix
+    assert r["tool_calls_by_name"] == {"browser_take_screenshot": 2}  # counted without the mcp__ prefix
     assert shot in {t["function"]["name"] for t in r["tools"]}
     tool_msg = next(m for m in r["trajectory"] if m["role"] == "tool")
     assert tool_msg["images"] == 1 and "data" not in json.dumps(tool_msg)
@@ -569,7 +581,7 @@ def test_pi_episode_big_result_is_cut_and_completion_fits_the_window():
     from recall_agent.harness.recall_client import free_port
 
     script = [("Print a lot.", [("bash", {"command": "python3 -c \"print('x' * 60000)\""})]),
-              ("Done.", [("done", {"status": "success", "answer": "ok"})])]
+              ("Done.", [], "ok")]
     app, requests = _fake_model(script)
 
     async def go():
@@ -579,7 +591,7 @@ def test_pi_episode_big_result_is_cut_and_completion_fits_the_window():
         while not server.started:
             await asyncio.sleep(0.02)
         try:
-            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini",
+            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", browser="halo",
                                                  max_turns=5)
         finally:
             server.should_exit = True
@@ -636,7 +648,7 @@ def test_bash_sees_no_keys_and_its_own_home_and_tmp(monkeypatch):
     monkeypatch.setenv("SOME_SERVICE_TOKEN", "s3cr3t-tok")
     monkeypatch.setenv("OPENAI_API_KEY", "s3cr3t-provider")  # pi's own provider key: pi has it, bash must not
     app, requests = _fake_model([("Look around.", [("bash", {"command": "env; echo HOME=$HOME TMPDIR=$TMPDIR; touch $TMPDIR/x"})]),
-                                 ("Done.", [("done", {"answer": "ok"})])])
+                                 ("Done.", [], "ok")])
     env = FakeEnv()
 
     async def go():
@@ -646,7 +658,7 @@ def test_bash_sees_no_keys_and_its_own_home_and_tmp(monkeypatch):
         while not server.started:
             await asyncio.sleep(0.02)
         try:
-            return await pi_agent.run_pi_episode(env, "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", max_turns=5)
+            return await pi_agent.run_pi_episode(env, "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", browser="halo", max_turns=5)
         finally:
             server.should_exit = True
             await task
@@ -661,7 +673,7 @@ def test_bash_sees_no_keys_and_its_own_home_and_tmp(monkeypatch):
     tmpd = next(x for x in out.split() if x.startswith("TMPDIR=")).split("=", 1)[1]
     assert "pi_ep_" in home and home.endswith("/home") and tmpd.endswith("/tmp") and "pi_ep_" in tmpd
     assert not os.path.exists(home)  # deleted with the episode
-    assert r["sandbox"] in ("landlock", "none")
+    assert r["sandbox"] in ("landlock", "uid-drop", "none")
     assert "s3cr3t" not in json.dumps(requests)  # nor in anything sent to the model
 
 
@@ -669,3 +681,92 @@ def test_sandbox_spec_allows_only_the_episode():
     spec = pi_agent.sandbox_spec(pi_agent.Path("/tmp/pi_ep_x"), ["http://127.0.0.1:4100", "http://127.0.0.1:5001/", "http://h"])
     assert spec["connect"] == [80, 4100, 5001] and spec["rw"] == ["/tmp/pi_ep_x", "/dev"]
     assert str(pi_agent.PI_DIR / "bin") in spec["ro"] and "/tmp" not in spec["ro"] + spec["rw"]
+
+
+@needs_pi
+def test_read_write_edit_stay_in_the_sandbox_paths(tmp_path):
+    """pi's read/write/edit run in pi's own process (no bash sandbox): the extension refuses paths outside the
+    sandbox's ro/rw paths, symlinks included."""
+    import uvicorn
+    from recall_agent.harness.recall_client import free_port
+
+    secret = tmp_path / "outside" / "db.sqlite"
+    secret.parent.mkdir()
+    secret.write_text("s3cr3t-row")
+    app, requests = _fake_model([("Look.", [("read", {"path": str(secret)}),
+                                            ("bash", {"command": f"ln -s {secret} link.txt"})]),
+                                 ("Again.", [("read", {"path": "link.txt"}), ("write", {"path": str(tmp_path / "w.txt"), "content": "x"}),
+                                             ("write", {"path": "notes.txt", "content": "own note"})]),
+                                 ("Mine.", [("read", {"path": "~/../work/notes.txt"})]),
+                                 ("Done.", [], "ok")])
+
+    async def go():
+        port = free_port()
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+        task = asyncio.ensure_future(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.02)
+        try:
+            return await pi_agent.run_pi_episode(FakeEnv(), "Task: x", base_url=f"http://127.0.0.1:{port}/v1", model="mini", browser="halo", max_turns=6)
+        finally:
+            server.should_exit = True
+            await task
+            await pi_agent.stop_episode_server()
+
+    r = asyncio.run(go())
+    tool_out = [m["content"] for m in r["trajectory"] if m["role"] == "tool"]
+    assert "s3cr3t-row" not in json.dumps(r["trajectory"]) and "s3cr3t-row" not in json.dumps(requests)
+    assert sum("outside the folders this task may use" in t for t in tool_out) == 3  # read, read via symlink, write
+    assert not (tmp_path / "w.txt").exists()
+    assert any("own note" in t for t in tool_out)  # the episode's own files still work
+
+
+needs_uid_drop = pytest.mark.skipif(pi_agent.sandbox_mode() != "uid-drop",
+                                    reason="bin/sandbox mode uid-drop only (Linux without Landlock, as root)")
+
+
+@needs_uid_drop
+def test_uid_drop_bash_reads_only_its_own_folder():
+    """Modal (gVisor, no Landlock): Luna found the sites' SQLite DBs with `find /tmp` and answered with SQL. As root
+    without Landlock, bash runs as an unprivileged uid: a 0700 root dir and /tmp/recall_sites_* are unreadable, its
+    own (chowned) folder works."""
+    from recall_agent.sites import server as sites_server
+
+    import tempfile
+    from pathlib import Path
+
+    private = Path(tempfile.mkdtemp(prefix="halo_private_"))  # 0700, root's, in the world-listable /tmp
+    (private / "grader.py").write_text("ANSWER = 42")
+    db = os.path.join(sites_server._TMP, "probe.sqlite")
+    with open(db, "w") as f:
+        f.write("s3cr3t-row")
+    ep = Path(tempfile.mkdtemp(prefix="halo_ep_"))
+    os.chmod(ep, 0o711)
+    own = ep / "work"
+    own.mkdir()
+    uid = pi_agent._new_sandbox_uid()
+    os.chown(own, uid, uid)
+    script = (f"cat {private}/grader.py; ls {private}; cat {db}; ls {sites_server._TMP}; cat /tmp/recall_sites_*/*; "
+              f"echo mine > {own}/f && cat {own}/f; id -u")
+    r = subprocess.run([str(pi_agent.PI_DIR / "bin" / "sandbox"), "/bin/bash", "-c", script], capture_output=True,
+                       text=True, env={"PATH": "/usr/bin:/bin", "HALO_SANDBOX": json.dumps(pi_agent.sandbox_spec(own, [], uid))})
+    out = r.stdout + r.stderr
+    assert "ANSWER" not in out and "s3cr3t-row" not in out  # the files' contents
+    assert "grader.py" not in r.stdout and "probe.sqlite" not in r.stdout  # the listings
+    assert out.count("Permission denied") >= 4 and r.stdout.split() == ["mine", str(uid)]
+    assert pi_agent.uid_drop_leaks(uid) == []  # the repo, Codex login, sites' DBs, daemon dirs: all hidden
+    os.remove(db)
+    shutil.rmtree(private)
+    shutil.rmtree(ep)
+
+
+def test_openai_api_uses_the_responses_provider(tmp_path):
+    """api.openai.com refuses function tools with reasoning_effort on Chat Completions (gpt-6.x): pi's Responses
+    provider, as the Codex route; SGLang/vLLM keep Chat Completions."""
+    write_agent_dir(tmp_path / "a", base_url="https://api.openai.com/v1", model="gpt-6.2-astra", temperature=0.0, seed=7,
+                    reasoning_effort="medium")
+    write_agent_dir(tmp_path / "b", base_url="http://h:1/v1", model="mini", temperature=0.0, seed=7)
+    api = lambda d: json.loads((tmp_path / d / "models.json").read_text())["providers"]["halo"]["api"]
+    assert api("a") == "openai-responses" and api("b") == "openai-completions"
+    m = json.loads((tmp_path / "a" / "models.json").read_text())["providers"]["halo"]["models"][0]
+    assert "samplingParams" not in m  # Responses refuses seed; reasoning models refuse temperature

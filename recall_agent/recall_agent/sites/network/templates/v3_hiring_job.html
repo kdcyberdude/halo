@@ -1,0 +1,17 @@
+{% extends "layout.html" %}{% block title %}{{ j.title }} · Hiring{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>{{ j.title }} · {{ j.city }}</h1>
+<table id="posting"><tr><th>Status</th><td>{{ j.status }}</td></tr><tr><th>Level</th><td>{{ j.level }}</td></tr><tr><th>Hiring priority</th><td>{{ j.priority or '' }}</td></tr>
+<tr><th>Recruiter</th><td id="recruiter">{{ rec }}</td></tr><tr><th>Minimum experience</th><td>{{ j.years }} years</td></tr>
+<tr><th>Salary range</th><td>${{ '{:,}'.format(j.salary_min) }} - ${{ '{:,}'.format(j.salary_max) }}</td></tr><tr><th>Visa sponsorship</th><td>{{ 'Yes' if j.sponsorship else 'No' }}</td></tr>
+<tr><th>Interview panel</th><td id="panel">{{ panel|map(attribute='name')|join(', ') }}</td></tr><tr><th>Promoted until</th><td id="promoted">{{ j.promoted_until or 'not promoted' }}</td></tr></table>
+{% if j.status == 'open' %}<div id="job-actions" data-version="{{ j.version }}"><label>Recruiter <select id="recruiter-select">{% for t in team %}<option value="{{ t.id }}"{{ ' selected' if t.id == j.recruiter_id }}>{{ t.name }} ({{ t.office }})</option>{% endfor %}</select></label>
+<button id="reassign-btn" onclick="reassign()">Reassign</button>
+<p><label>Promote for <input id="promo-days" name="days" type="number" min="1" size="4"> days</label> <button id="quote-btn" onclick="quote()">Get quote</button> <button id="confirm-promo" hidden onclick="confirmPromo()">Confirm promotion</button></p></div>{% endif %}
+<h2>Applicants</h2><p id="stage-filter"><a href="?">All</a>{% for st in stages %} · <a href="?stage={{ st|urlencode }}">{{ st }} ({{ counts.get(st, 0) }})</a>{% endfor %}{% if stage %} <span class="muted">(showing {{ stage }})</span>{% endif %}</p>
+<table><tr><th>Applicant</th><th>Applied</th><th>Stage</th><th>Source</th></tr>{% for a in rows %}<tr><td><a href="/hiring/applications/{{ a.id }}">{{ a.name }}</a></td><td>{{ a.created }}</td><td>{{ a.stage }}</td><td>{{ a.source }}</td></tr>{% else %}<tr><td colspan="4">No applicants.</td></tr>{% endfor %}</table>
+<nav class="pager">{{ pager.total }} applicants{% if pager.next_url %} · <a href="{{ pager.next_url }}" rel="next">Next</a>{% endif %}</nav>
+{% include "v3_js.html" %}<script>let quoteId=null, quoteDays=null;
+function ver(){return document.getElementById('job-actions').dataset.version;}
+async function reassign(){const j=await api3('/api/hiring/jobs/{{ j.id }}/recruiter',{recruiter_id:document.getElementById('recruiter-select').value},ver());if(j){document.getElementById('job-actions').dataset.version=j.version;}}
+async function quote(){quoteDays=document.getElementById('promo-days').value;const j=await api3('/api/hiring/jobs/{{ j.id }}/promotion/quote',{days:quoteDays});if(j){quoteId=j.quote_id;const b=document.getElementById('confirm-promo');b.textContent='Confirm promotion ($'+j.cost+')';b.hidden=false;}}
+async function confirmPromo(){const j=await api3('/api/hiring/jobs/{{ j.id }}/promotion',{days:quoteDays,quote_id:quoteId});if(j){document.getElementById('promoted').textContent=j.promoted_until;document.getElementById('confirm-promo').hidden=true;}}</script>{% endblock %}

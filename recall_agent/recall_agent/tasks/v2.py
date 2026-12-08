@@ -38,10 +38,12 @@ from .templates import TEMPLATES, TaskTemplate
 
 INFEASIBLE_RATE = 0.2
 V2: dict[str, dict] = {}  # template id -> {"source", "wa_id"/"real", "targets", "budget", "notes"} for docs and tests
+V3: dict[str, dict] = {}  # the same for the v3 hard pool (tasks/v3/*: version=3), with "ideal_turns" and "plan"
+HARD: dict[str, dict] = {}  # the same for the hard set (tasks/hard.py: version=4, WebArena-Pro adaptations)
 
 
 def _v2(id, kind, split, source, intent, start_path, budget, *, answer_type="", infeasible=False, extra_sites=(),
-        targets="", site=None):
+        targets="", site=None, version=2):
     """Register a v2 template. fn(d, r, feasible) -> params; d = the site's v2 seeded rows."""
     def deco(fn):
         def sample(d, r):
@@ -51,9 +53,9 @@ def _v2(id, kind, split, source, intent, start_path, budget, *, answer_type="", 
         def sample_sibling(d, r):  # warm-mode recordings always come from a feasible instance
             return fn(d, r, True)
         TEMPLATES[id] = TaskTemplate(id, site or id.split(".")[0], kind, split, intent, start_path, sample, answer_type,
-                                     version=2, budget_turns=budget, sample_sibling=sample_sibling, source=source,
+                                     version=version, budget_turns=budget, sample_sibling=sample_sibling, source=source,
                                      extra_sites=tuple(extra_sites))
-        V2[id] = {"source": source, "targets": targets, "infeasible": infeasible}
+        (V2 if version == 2 else V3 if version == 3 else HARD)[id] = {"source": source, "targets": targets, "infeasible": infeasible}
         return fn
     return deco
 
@@ -2488,7 +2490,7 @@ _FINAL_RE = re.compile(r"\b(?:correction|corrected|actually|actual|final(?:ly)?|
 _FINAL_AFTER_RE = re.compile(r"^\s+(?:[a-z]+\s+){0,2}?(?:is|was)\s+(?:my|the|our)\s+(?:final|corrected|actual|real)\b", re.I)
 _SENTENCE_END_RE = re.compile(r"[.!?;](?:\s|$)")
 _NOT_ASSERTED_RE = re.compile(r"^\W{0,3}(?:(?:was|is|were|had\s+been)\s+)?(?:expected|budget(?:ed)?|the\s+target|estimated)\b", re.I)
-_DISJUNCTION_RE = re.compile(r"\b(?:or|either)\b", re.I)
+_DISJUNCTION_RE = re.compile(r"\b(?:either|(?<!\bon\s)or(?!\s+(?:after|before)\b))\b", re.I)  # "on or after/before" is a date range, not a hedge
 # A value that is not one exact number: a hedge right before it, an alternative or range right after it, or doubt anywhere.
 _HEDGE_BEFORE_RE = re.compile(r"(?:\b(?:about|approx(?:imately|\.)?|around|roughly|maybe|perhaps|probably|possibly|likely|nearly|"
                               r"almost|over|under|above|below|at\s+least|at\s+most|more\s+than|less\s+than|fewer\s+than|up\s+to|"
@@ -2763,7 +2765,11 @@ def dump(path: str) -> dict[str, dict]:
 
 
 def _base_dump(site, seed):
-    path = template_db(site, seed, 2)
+    return _base_dump_v(site, seed, 2)
+
+
+def _base_dump_v(site, seed, version):  # v3 tasks diff against their own version's template DB
+    path = template_db(site, seed, version)
     if path not in _dump_cache:
         _dump_cache[path] = dump(path)
     return _dump_cache[path]
@@ -2778,6 +2784,9 @@ def _eq(actual, exp) -> bool:
         return any(_eq(actual, e) for e in exp["$any"])
     if isinstance(exp, dict) and "$in" in exp:
         return actual in exp["$in"]
+    if isinstance(exp, dict) and "$has" in exp:  # hard set: free text holding one alternative of every group
+        text = norm(actual or "")
+        return all(any(norm(alt) in text for alt in group) for group in exp["$has"])
     if exp is None:
         return actual in (None, "")
     if isinstance(exp, bool) or isinstance(exp, int):
@@ -2838,11 +2847,14 @@ def empty_answer_ok(g, answer, universe) -> bool:
     return True
 
 
+NUMBER_CHECKS: dict = {}  # g["number_check"] -> a number check of its own (the hard set's, tasks/hard.py); default number_answer_ok
+
+
 def _answer_ok(g, answer, live, site, empty=False) -> bool:
     if answer is None:
         return False
     if g["answer_type"] == "number" and not empty:
-        return number_answer_ok(answer, g["answer"])
+        return NUMBER_CHECKS.get(g.get("number_check"), number_answer_ok)(answer, g["answer"])
     universe = set()
     if g["answer_type"] != "number":
         s, sql = g["universe"]
@@ -2850,6 +2862,15 @@ def _answer_ok(g, answer, live, site, empty=False) -> bool:
         col = re.search(r"SELECT (\w+)", sql).group(1)
         universe = {row[col] for row in live[s or site][table].values()}
     return empty_answer_ok(g, answer, universe) if empty else set_answer_ok(g, answer, universe)
+
+
+_V3_UNFINISHED_RE = re.compile(r"\b(so far|not yet|not (?:the |my )?final)\b", re.I)
+
+
+def _v3_not_asserted(answer) -> bool:
+    """v3 retrieve: done(status=infeasible) ("Not possible: ...") or an answer that says it is unfinished."""
+    s = str(answer or "")
+    return s.lstrip().lower().startswith("not possible") or bool(_V3_UNFINISHED_RE.search(s))
 
 
 def grade_v2(task, site_handles, agent_answer=None, finished=None) -> GradeResult:
@@ -2862,7 +2883,7 @@ def grade_v2(task, site_handles, agent_answer=None, finished=None) -> GradeResul
     live, entries = {}, []
     for s in (task.site, *t.extra_sites):
         live[s] = dump(hs[s].db_path)
-        entries += _diff(s, _base_dump(s, task.seed), live[s])
+        entries += _diff(s, _base_dump(s, task.seed) if task.version == 2 else _base_dump_v(s, task.seed, task.version), live[s])
     added = {}
     for kind, s, tb, k, _ in entries:
         if kind == "add":
@@ -2883,16 +2904,18 @@ def grade_v2(task, site_handles, agent_answer=None, finished=None) -> GradeResul
             missing.append(f"{tb}:{k}")
     for s, tb, k, cols in g["side"]:
         chg_ok.setdefault((s or task.site, tb, _key(k)), set()).update(cols or {"*"})
-    matched = set()
-    for spec, required in [(x, True) for x in g["adds"]] + [(x, False) for x in g["side_add"]]:
+    matched, bound = set(), {}  # bound: adds index -> key of the new row it matched ("@add:<n>" refers to it; hard set)
+    for n, (spec, required) in enumerate([(x, True) for x in g["adds"]] + [(x, False) for x in g["side_add"]]):
         s, tb, match = spec
         s = s or task.site
         for k in added.get((s, tb), []):
             row = live[s][tb][k]
             if (s, tb, k) not in matched and all(
-                    row.get(c) in added.get((s, v[5:]), []) if isinstance(v, str) and v.startswith("@new:") else _eq(row.get(c), v)
-                    for c, v in match.items()):
+                    row.get(c) in added.get((s, v[5:]), []) if isinstance(v, str) and v.startswith("@new:") else
+                    (int(v[5:]) in bound and row.get(c) == bound[int(v[5:])]) if isinstance(v, str) and v.startswith("@add:") else
+                    _eq(row.get(c), v) for c, v in match.items()):
                 matched.add((s, tb, k))
+                bound[n] = k
                 done += required
                 break
         else:
@@ -2908,6 +2931,8 @@ def grade_v2(task, site_handles, agent_answer=None, finished=None) -> GradeResul
     if t.kind == "retrieve":
         empty = not g["feasible"] or g["answer"] in (0, [])
         ans = _answer_ok(g, "" if empty and finished and agent_answer is None else agent_answer, live, task.site, empty)
+        if task.version >= 3 and g["feasible"] and _v3_not_asserted(agent_answer):
+            ans = False  # v3: a decline or an explicitly unfinished count is no answer, even if it names the value
         success = ans and not collateral
         tail = f"expected={g['answer'] if g['feasible'] else 'infeasible'!r} answer={agent_answer!r}"
     elif g["feasible"]:
@@ -2971,8 +2996,8 @@ for _id, (_n, _plan) in IDEAL_TURNS.items():
 
 
 def par_turns(template_id: str) -> int | None:
-    """eval's fast_success threshold for a v2 template: the ideal warm plan plus one turn (None: not a v2 template)."""
-    ideal = V2.get(template_id, {}).get("ideal_turns")
+    """eval's fast_success threshold for a v2 or v3 template: the ideal warm plan plus one turn (None: neither)."""
+    ideal = (V2.get(template_id) or V3.get(template_id) or HARD.get(template_id) or {}).get("ideal_turns")
     return ideal + 1 if ideal else None
 
 

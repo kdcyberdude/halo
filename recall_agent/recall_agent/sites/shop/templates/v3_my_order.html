@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Order #{{ o.id }}{% endblock %}
+{% block content %}<h1>Order #{{ o.id }}</h1><p><a href="/account">« My account</a> · placed {{ o.created }} · status <b>{{ o.status }}</b></p>
+<table><tr><th>Product</th><th>Qty</th><th>Price</th><th></th></tr>{% for x in lines %}<tr><td><a href="/product/{{ x.product_id }}">{{ x.name }}</a></td><td>{{ x.qty }}</td><td>${{ '%.2f'|format(x.price) }}</td><td>{% if x.final_sale %}Final sale{% endif %}{% if x.returned %} Return requested{% endif %}</td></tr>{% endfor %}</table>
+{% if o.status == 'complete' %}<p><a href="/account/orders/{{ o.id }}/return" id="request-return">Request a return</a></p>{% endif %}{% endblock %}

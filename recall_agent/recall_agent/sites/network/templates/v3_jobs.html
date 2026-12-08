@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Jobs{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Jobs</h1><p><a href="/applications" id="my-applications">My applications</a> · <a href="/settings/job-preferences" id="job-prefs">Job preferences</a></p>{{ search(q, "Search job titles or companies") }}
+<table><tr><th>Job</th><th>Company</th><th>Location</th><th>Workplace</th><th>Posted</th></tr>{% for j in rows %}
+<tr><td><a href="/jobs/{{ j.id }}">{{ j.title }}</a></td><td>{{ j.company }}</td><td>{{ j.city }}</td><td>{{ j.workplace }}</td><td>{{ j.posted }}</td></tr>{% else %}<tr><td colspan="5">No jobs found.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

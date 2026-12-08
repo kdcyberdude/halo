@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}{{ b.code }}{% endblock %}
+{% block content %}<h1>Stock count {{ b.code }}</h1><p>Counted on {{ b.counted_on }} · status {{ b.status }} · see the <a href="/admin/policies/counts">count procedure</a></p>
+<table id="count-lines"><tr><th>Line</th><th>Bin</th><th>SKU</th><th>Counted</th><th>Flag</th><th></th></tr>{% for x in rows %}<tr id="line-{{ x.id }}"><td>{{ x.id }}</td><td>{{ x.bin }}</td><td><a href="/admin/products?q={{ x.sku }}">{{ x.sku }}</a></td><td>{{ x.counted }}</td><td>{{ x.flag }}</td>
+<td>{% if not x.flag %}<form class="inline" method="post" action="/admin/stock-counts/{{ b.id }}/lines/{{ x.id }}/recount"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Flag for recount</button></form>{% endif %}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

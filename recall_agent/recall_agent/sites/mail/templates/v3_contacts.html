@@ -1,0 +1,10 @@
+{% extends "v3_base.html" %}{% from "macros.html" import pagination %}{% block title %}Contacts{% endblock %}
+{% block main %}<h1>Contacts{% for g in groups if g.id == group %} · {{ g.name }}{% endfor %}</h1>
+<form method="get" action="/contacts" id="search-form"><input name="q" id="search" value="{{ q }}" placeholder="Search contacts">{% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %} <button type="submit" id="search-btn">Search</button></form>
+<p>Groups: <a href="/contacts">All contacts</a>{% for g in groups %} · <a href="/contacts?group={{ g.id }}" class="group-link">{{ g.name }}</a>{% endfor %}</p>
+<form method="post" action="/contacts/groups" id="new-group-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input name="name" id="new-group" placeholder="New group name"> <button type="submit" id="create-group">Create group</button></form>
+<form method="post" id="members-form" onsubmit="this.action='/contacts/groups/'+document.getElementById('group-select').value+'/members'"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<p>Add selected to group: <select id="group-select">{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select> <button type="submit" id="add-to-group">Add to group</button></p>
+<table id="contacts"><tr><th></th><th>Name</th><th>Email</th><th>Company</th></tr>{% for ct in rows %}<tr id="contact-{{ ct.id }}"><td><input type="checkbox" name="ids" value="{{ ct.id }}" id="csel-{{ ct.id }}"></td>
+<td><a href="/contacts/{{ ct.id }}">{{ ct.name }}</a></td><td>{{ ct.email }}</td><td>{{ ct.company }}</td></tr>{% else %}<tr><td colspan="4">No contacts.</td></tr>{% endfor %}</table></form>{{ pagination(pager) }}
+<h2>New contact</h2><form method="post" action="/contacts" id="new-contact-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><label>Name <input name="name" id="c-name"></label><label>Email <input name="email" id="c-email"></label><label>Company <input name="company" id="c-company"></label><button type="submit" id="create-contact">Save contact</button></form>{% endblock %}

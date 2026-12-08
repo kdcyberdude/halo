@@ -1,0 +1,18 @@
+{% extends "layout.html" %}{% block title %}{{ a.name }} · {{ j.title }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1><a href="/people/{{ a.user_id }}">{{ a.name }}</a></h1><p>{{ a.headline }} · {{ a.city }}</p><p>Posting: <a href="/hiring/jobs/{{ j.id }}">{{ j.title }} · {{ j.city }}</a></p>
+<table id="application"><tr><th>Stage</th><td id="stage">{{ a.stage }}{% if a.reason %} ({{ a.reason }}){% endif %}</td></tr><tr><th>Applied</th><td>{{ a.created }}</td></tr>
+<tr><th>Source</th><td id="source">{{ a.source|capitalize }}</td></tr>{% if ref %}<tr><th>Referred by</th><td id="referrer">{{ ref.name }} on {{ ref.created }}</td></tr>{% endif %}
+<tr><th>Years of experience</th><td id="years">{{ a.years }}</td></tr><tr><th>Needs visa sponsorship</th><td id="needs-sponsorship">{{ 'Yes' if a.sponsorship else 'No' }}</td></tr>
+<tr><th>Expected salary</th><td id="salary">{{ '${:,}'.format(a.salary) if a.salary else '' }}</td></tr>
+{% if a.start_date %}<tr><th>Start date</th><td id="start-date">{{ a.start_date }}</td></tr><tr><th>End date</th><td id="end-date">{{ a.end_date or '' }}</td></tr>{% endif %}</table>
+<h2>Scorecards</h2><table id="scorecards"><tr><th>Interviewer</th><th>Rating (1-4)</th><th>Recommendation</th><th>Status</th><th>Date</th></tr>
+{% for x in cards %}<tr><td>{{ x.name }}</td><td>{{ x.rating }}</td><td>{{ x.recommendation }}</td><td>{{ 'Submitted' if x.submitted else 'Draft' }}</td><td>{{ x.created }}</td></tr>{% else %}<tr><td colspan="5">No scorecards.</td></tr>{% endfor %}</table>
+<h2>Interviews</h2><ul id="booked">{% for b in booked %}<li>{{ b.start }} with {{ b.name }}</li>{% else %}<li class="muted">None booked.</li>{% endfor %}</ul>
+{% if j.status == 'open' %}<div id="actions" data-version="{{ a.version }}"><label>Move to <select id="stage-select">{% for st in stages %}<option{{ ' selected' if st == a.stage }}>{{ st }}</option>{% endfor %}</select></label>
+<label>Rejection reason <select id="reason-select"><option value=""></option>{% for x in reasons %}<option>{{ x }}</option>{% endfor %}</select></label>
+<button id="move-btn" onclick="move()">Update stage</button>
+<p><label>Book interview <select id="slot-select">{% for s in free %}<option value="{{ s.id }}">{{ s.start }} · {{ s.name }}</option>{% endfor %}</select></label> <button id="book-btn" onclick="book()">Book</button></p></div>{% endif %}
+{% include "v3_js.html" %}<script>function ver(){return document.getElementById('actions').dataset.version;}
+async function move(){const j=await api3('/api/hiring/applications/{{ a.id }}/stage',{stage:document.getElementById('stage-select').value,reason:document.getElementById('reason-select').value},ver());
+if(j){document.getElementById('actions').dataset.version=j.version;document.getElementById('stage').textContent=j.stage;}}
+async function book(){const j=await api3('/api/hiring/applications/{{ a.id }}/interview',{slot_id:document.getElementById('slot-select').value},ver());if(j){document.getElementById('actions').dataset.version=j.version;}}</script>{% endblock %}

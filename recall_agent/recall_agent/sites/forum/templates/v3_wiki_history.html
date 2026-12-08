@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}History · {{ pg.title }}{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/wiki">f/{{ forum.name }} wiki</a> › <a href="/f/{{ forum.name }}/wiki/{{ pg.slug }}">{{ pg.slug }}</a></p><h1>History of {{ pg.title }}</h1>
+<table id="revisions"><tr><th>Revision</th><th>Author</th><th>Date</th><th>Comment</th></tr>{% for x in revs %}<tr id="rev-{{ x.rev }}"><td><a href="/f/{{ forum.name }}/wiki/{{ pg.slug }}/rev/{{ x.rev }}">{{ x.rev }}</a>{% if x.rev == pg.rev %} (current){% endif %}</td><td><a href="/u/{{ x.author }}">{{ x.author }}</a></td><td>{{ x.created }}</td><td>{{ x.comment }}</td></tr>{% endfor %}</table>{% endblock %}

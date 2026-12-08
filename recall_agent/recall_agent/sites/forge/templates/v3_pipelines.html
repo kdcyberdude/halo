@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Pipelines · {{ p.name }}{% endblock %}
+{% block content %}<h1>Pipelines</h1>{% include "_tabs.html" %}
+<table><tr><th>Pipeline</th><th>Status</th><th>Branch</th><th>Commit</th><th>Created</th><th>Triggered by</th></tr>{% for x in rows %}<tr class="pipeline"><td><a href="/projects/{{ p.id }}/pipelines/{{ x.id }}">#{{ x.id }}</a></td><td class="status">{{ x.status }}</td><td class="ref">{{ x.ref }}</td><td>{{ x.sha[:8] }}</td><td>{{ x.created }}</td><td>{{ x.username }}</td></tr>{% endfor %}</table>
+<nav class="pager">{% if next_url %}<a href="{{ next_url }}" rel="next">Next</a>{% else %}No more pipelines.{% endif %}</nav>{% endblock %}

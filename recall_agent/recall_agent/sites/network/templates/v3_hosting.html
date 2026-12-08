@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Events you host{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Events you host</h1><table><tr><th>Event</th><th>Date</th><th>City</th><th>Capacity</th><th>Registered</th><th>Waitlist</th></tr>
+{% for e in rows %}<tr><td><a href="/hosting/{{ e.id }}">{{ e.title }}</a></td><td>{{ e.date }}</td><td>{{ e.city }}</td><td>{{ e.capacity }}</td><td>{{ e.reg }}</td><td>{{ e.wl }}</td></tr>{% endfor %}</table>{% endblock %}

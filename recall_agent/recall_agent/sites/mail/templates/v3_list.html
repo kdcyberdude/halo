@@ -1,0 +1,20 @@
+{% extends "v3_base.html" %}{% from "macros.html" import pagination %}{% block title %}{% if q %}Search{% elif label %}{{ label }}{% else %}{{ folder|capitalize }}{% endif %}{% endblock %}
+{% block main %}<h1>{% if q %}Search results{% elif label %}Label: {{ label }}{% else %}{{ {'all': 'All Mail'}.get(folder, folder|capitalize) }}{% endif %}</h1>
+{% include "v3_search.html" %}
+<form method="post" action="/bulk" id="bulk-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+<input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="sel" value="{{ sel }}">
+<p id="bulk-bar"><label style="display:inline"><input type="checkbox" name="all" value="1" id="all-matching"> Select all {{ pager.total }} conversations in this view</label><br>
+<button name="action" value="archive" id="bulk-archive">Archive</button> <button name="action" value="trash" id="bulk-trash">Delete</button>
+<button name="action" value="inbox" id="bulk-inbox">Move to Inbox</button> <button name="action" value="read" id="bulk-read">Mark read</button>
+<button name="action" value="unread" id="bulk-unread">Mark unread</button> <button name="action" value="star" id="bulk-star">Star</button>
+<button name="action" value="unstar" id="bulk-unstar">Unstar</button> <button name="action" value="spam" id="bulk-spam">Report spam</button>
+<select name="label_id" id="bulk-label"><option value="">Label…</option>{% for l in ulabels %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select>
+<button name="action" value="label" id="bulk-label-btn">Apply label</button> <button name="action" value="unlabel" id="bulk-unlabel-btn">Remove label</button></p>
+<table id="messages"><tr><th></th><th>From</th><th>Subject</th><th>Labels</th><th>Date</th></tr>
+{% for m in rows %}<tr class="msg{{ '' if m.is_read else ' unread' }}" id="msg-{{ m.id }}"><td><input type="checkbox" name="ids" value="{{ m.id }}" id="sel-{{ m.id }}">{% if m.starred %} ★{% endif %}</td>
+<td>{{ m.sender_name }} <span class="muted">&lt;{{ m.sender_email }}&gt;</span></td>
+<td><a href="/m/{{ m.id }}">{{ '' if m.is_read else '● ' }}{{ m.subject }}</a>{% if m.has_att %} 📎{% endif %}</td>
+<td>{% if m.label %}<span class="muted">{{ m.label }}</span> {% endif %}{% for l in m.ulabels %}[{{ l }}] {% endfor %}{% if m.folder != 'inbox' and (q or label or folder in ('all', 'starred')) %}<span class="muted">({{ m.folder }})</span>{% endif %}</td>
+<td>{{ m.when }}</td></tr>{% else %}<tr><td colspan="5">No conversations.</td></tr>{% endfor %}</table></form>
+{{ pagination(pager) }}<p class="muted">Today is {{ today }}.</p>{% endblock %}

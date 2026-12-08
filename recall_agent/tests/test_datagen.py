@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from recall_agent.datagen import NUDGE, TEMPLATES, TEST_TEMPLATES, TRAIN_TEMPLATES, assert_train, clean_trajectory
+from recall_agent.datagen import NUDGE, TEST_TEMPLATES, TRAIN_TEMPLATES, assert_train, clean_trajectory
 from recall_agent.datagen.build_grpo import build, episode_generated_tokens, generated_tokens, reward
 from recall_agent.datagen.build_sft import n_redundant, select
 from recall_agent.datagen.collect import done_keys, job_key, jobs_for, parse_seeds
@@ -37,11 +37,14 @@ def test_train_guard_and_jobs_are_train_only():
     with pytest.raises(AssertionError):
         assert_train(next(iter(TRAIN_TEMPLATES)), "test")
     assert parse_seeds("100-102,7") == [100, 101, 102, 7]
-    a = type("A", (), dict(condition="both", templates="", seeds="100-101", samples=2, shuffle_seed=0, limit=0))
+    from recall_agent.tasks import generate
+
+    a = type("A", (), dict(templates="", seeds="100-101", samples=2, shuffle_seed=0, limit=0))
     jobs = jobs_for(a)
-    n_old = sum(TEMPLATES[k].version < 2 for k in TRAIN_TEMPLATES)  # jobs_for without --version: v0 + v1 only
-    assert len(jobs) == 2 * n_old * 2 * 2
-    assert all(t.template_id in TRAIN_TEMPLATES and t.split == "train" for t, _, _ in jobs)
+    expected = {t.task_id for s in (100, 101) for t in generate("train", s, version=3)}
+    assert len(jobs) == 2 * len(expected)
+    assert {(t.task_id, k) for t, _, k in jobs} == {(task_id, k) for task_id in expected for k in range(2)}
+    assert all(t.template_id in TRAIN_TEMPLATES and t.split == "train" and mode == "task" for t, mode, _ in jobs)
 
 
 def test_clean_dict_args_strips_reasoning_and_repairs_text_done():
@@ -101,13 +104,13 @@ def test_resume_keys_include_the_benchmark_revision(tmp_path):
     v2 = next(t for t in generate("train", 306, 1, version=2) if t.template_id == "mail.real_gomail1.delete_brand")
     v1 = generate("train", 306, 1, version=1)[0]
     p = tmp_path / "raw.jsonl"
-    h = {"harness_rev": harness_rev()}
-    p.write_text("".join(json.dumps({"task_id": t.task_id, "condition": "warm", "sample": 0, "error": None, **h}) + "\n" for t in (v1, v2)))
+    h = {"harness_rev": harness_rev(live_recall=True)}
+    p.write_text("".join(json.dumps({"task_id": t.task_id, "condition": "task", "sample": 0, "error": None, **h}) + "\n" for t in (v1, v2)))
     skip = done_keys(p)
-    assert job_key(v1, "warm", 0) in skip  # v0/v1 are frozen: old rows still count
-    assert job_key(v2, "warm", 0) not in skip and job_key(v2, "warm", 0)[3] == BENCH_REV[2] != ""
-    p.write_text(json.dumps({"task_id": v2.task_id, "condition": "warm", "sample": 0, "error": None, "bench_rev": BENCH_REV[2], **h}) + "\n")
-    assert job_key(v2, "warm", 0) in done_keys(p)
+    assert job_key(v1, "task", 0) in skip  # These benchmark revisions are frozen.
+    assert job_key(v2, "task", 0) not in skip and job_key(v2, "task", 0)[3] == BENCH_REV[2] != ""
+    p.write_text(json.dumps({"task_id": v2.task_id, "condition": "task", "sample": 0, "error": None, "bench_rev": BENCH_REV[2], **h}) + "\n")
+    assert job_key(v2, "task", 0) in done_keys(p)
 
 
 def test_resume_keys_include_the_harness_revision(tmp_path, monkeypatch):
@@ -117,13 +120,16 @@ def test_resume_keys_include_the_harness_revision(tmp_path, monkeypatch):
     from recall_agent.tasks import generate
     v1 = generate("train", 301, 1, version=1)[0]
     p = tmp_path / "raw.jsonl"
-    p.write_text(json.dumps({"task_id": v1.task_id, "condition": "warm", "sample": 0, "error": None}) + "\n")
-    assert job_key(v1, "warm", 0) not in done_keys(p)  # no harness_rev: its own bucket
-    p.write_text(json.dumps({"task_id": v1.task_id, "condition": "warm", "sample": 0, "error": None, "harness_rev": harness_rev()}) + "\n")
-    assert job_key(v1, "warm", 0) in done_keys(p)
-    rev = harness_rev()
+    record = {"task_id": v1.task_id, "condition": "task", "sample": 0, "error": None}
+    p.write_text(json.dumps(record) + "\n")
+    assert job_key(v1, "task", 0) not in done_keys(p)
+    p.write_text(json.dumps({**record, "harness_rev": harness_rev()}) + "\n")
+    assert job_key(v1, "task", 0) not in done_keys(p)
+    rev = harness_rev(live_recall=True)
+    p.write_text(json.dumps({**record, "harness_rev": rev}) + "\n")
+    assert job_key(v1, "task", 0) in done_keys(p)
     monkeypatch.setattr(agent, "SYSTEM_PROMPT", agent.SYSTEM_PROMPT + "\n9. A new rule.")
-    assert harness_rev() != rev and job_key(v1, "warm", 0) not in done_keys(p)
+    assert harness_rev(live_recall=True) != rev and job_key(v1, "task", 0) not in done_keys(p)
 
 
 def test_build_grpo_turn_penalty_and_token_stats(tmp_path):

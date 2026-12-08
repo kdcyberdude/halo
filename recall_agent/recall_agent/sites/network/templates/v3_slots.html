@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Interview calendar{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Interview calendar · {{ day }}</h1><p id="days">{% for x in days %}<a href="?day={{ x }}">{{ x }}</a> {% endfor %}</p>
+<table><tr><th>Time</th><th>Interviewer</th><th>Booked</th></tr>{% for s in rows %}<tr><td>{{ s.start[11:] }}</td><td>{{ s.interviewer }}</td><td>{{ s.candidate or 'free' }}</td></tr>{% endfor %}</table>{% endblock %}

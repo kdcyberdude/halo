@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}{{ f.path }} · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>{{ f.path }}</h1><pre class="card" id="blob">{{ f.body }}</pre>{% endblock %}

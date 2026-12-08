@@ -1,9 +1,11 @@
 """network: a LinkedIn/CRM-like app (people, connection requests, messages, contacts, events)."""
+import sqlite3
 from pathlib import Path
 
 from fastapi import Request
 
 from ..base import Site, one
+from ..hard import is_hard
 
 
 def create_app(db_path: str):
@@ -11,6 +13,9 @@ def create_app(db_path: str):
              nav=[("Home", "/"), ("People", "/people"), ("My Network", "/network"), ("Messaging", "/messages"),
                   ("Contacts", "/contacts"), ("Events", "/events"), ("Profile", "/settings/profile")])
     app = s.app
+    c0 = sqlite3.connect(db_path)  # v3 (hard pool) DBs carry a v3_meta table; v3-only pages and routes are gated on it
+    s.v3 = c0.execute("SELECT 1 FROM sqlite_master WHERE name='v3_meta'").fetchone() is not None
+    c0.close()
 
     def connected(c, a, b):
         return bool(c.execute("SELECT 1 FROM connections WHERE (a=? AND b=?) OR (a=? AND b=?)", (a, b, b, a)).fetchone())
@@ -39,6 +44,9 @@ def create_app(db_path: str):
             p = one(c, "SELECT * FROM users WHERE id=?", (uid,))
             pending = c.execute("SELECT * FROM conn_requests WHERE status='pending' AND ((from_id=? AND to_id=?) OR "
                                 "(from_id=? AND to_id=?))", (me["id"], uid, uid, me["id"])).fetchone()
+            if s.v3:
+                from .app_v3 import person_v3
+                return person_v3(s, request, c, me, p, connected(c, me["id"], uid), pending)
             return s.render(request, "person.html", p=p, connected=connected(c, me["id"], uid), pending=pending)
 
     @app.post("/api/invitations")
@@ -67,6 +75,9 @@ def create_app(db_path: str):
                                 "WHERE r.to_id=? AND r.status='pending' ORDER BY r.id", (me["id"],)).fetchall()
             rows, pager = s.paginate(request, c, "SELECT u.* FROM users u JOIN connections k ON (k.a=? AND k.b=u.id) OR "
                                      "(k.b=? AND k.a=u.id) ORDER BY u.name", (me["id"], me["id"]), 10)
+            if s.v3:
+                since = dict(c.execute("SELECT user_id, since FROM connection_since").fetchall())
+                return s.render(request, "v3_network.html", invites=invites, rows=rows, pager=pager, since=since)
         return s.render(request, "network.html", invites=invites, rows=rows, pager=pager)
 
     @app.post("/network/invitations/{rid}/{action}")
@@ -146,6 +157,11 @@ def create_app(db_path: str):
         me = s.user(request)
         with s.db() as c:
             ct = one(c, "SELECT * FROM contacts WHERE id=? AND owner_id=?", (cid, me["id"]))
+            if s.v3:
+                m = c.execute("SELECT * FROM contact_meta WHERE contact_id=?", (cid,)).fetchone()
+                dups = c.execute("SELECT id, company, email FROM contacts WHERE owner_id=? AND name=? AND id<>? ORDER BY id",
+                                 (me["id"], ct["name"], cid)).fetchall()
+                return s.render(request, "v3_contact.html", ct=ct, m=m, dups=dups)
         return s.render(request, "contact.html", ct=ct)
 
     @app.post("/api/contacts/{cid}")
@@ -206,6 +222,12 @@ def create_app(db_path: str):
     if s.v2:
         s.nav = s.nav + [("Companies", "/companies"), ("Security", "/settings/security")]
         _v2_routes(s)
+    if s.v3:
+        from .app_v3 import v3_routes
+        v3_routes(s)
+    if is_hard(db_path):  # hard set (version 4 DBs only): sites/network/hard.py
+        from .hard import register
+        register(s)
     return app
 
 

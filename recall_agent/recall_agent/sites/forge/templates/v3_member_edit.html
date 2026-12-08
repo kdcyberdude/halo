@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Edit {{ m.username }} · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>Edit access of {{ m.username }}</h1>
+<form method="post" action="/projects/{{ p.id }}/members/{{ m.id }}/edit"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Role <select name="access_level">{% for r in roles %}<option{{ ' selected' if r == m.role }}>{{ r }}</option>{% endfor %}</select></label>
+<label>Access expiration date <input type="date" name="expires_at" value="{{ m.expires_at or '' }}"></label>
+<button type="submit">Save</button></form>{% endblock %}

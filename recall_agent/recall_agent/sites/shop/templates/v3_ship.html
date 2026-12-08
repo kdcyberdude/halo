@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Ship order #{{ o.id }}{% endblock %}
+{% block content %}<h1>New shipment for order #{{ o.id }}</h1><p><a href="/admin/orders/{{ o.id }}">« Back to order</a> · {{ o.customer }} · placed {{ o.created }} · grand total ${{ '%.2f'|format(o.total) }}</p>
+<table><tr><th>SKU</th><th>Product</th><th>Qty to ship</th><th>In stock</th></tr>{% for x in lines %}<tr><td>{{ x.sku }}</td><td>{{ x.name }}</td><td>{{ x.qty }}</td><td>{{ x.stock }}</td></tr>{% endfor %}</table>
+<form method="post" action="/admin/orders/{{ o.id }}/ship" id="ship-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="ship_key" value="{{ ship_key }}">
+<label>Carrier <select name="carrier" id="carrier">{% for c in carriers %}<option>{{ c }}</option>{% endfor %}</select></label>
+<label>Tracking number (optional) <input name="tracking"></label><button type="submit">Submit Shipment</button></form>{% endblock %}

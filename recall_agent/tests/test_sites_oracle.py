@@ -7,7 +7,7 @@ from recall_agent.tasks.generate import make_task
 from recall_agent.tasks.oracle import run
 
 SEEDS = (1, 2)
-CASES = [(tid, seed) for tid in TEMPLATES for seed in SEEDS]
+CASES = [(tid, seed) for tid in TEMPLATES if TEMPLATES[tid].version <= 2 for seed in SEEDS]  # v3: tests/test_v3_*.py
 
 
 @pytest.fixture(scope="module")

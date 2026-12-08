@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Remove {{ m.username }} · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>Remove {{ m.username }} from {{ p.name }}?</h1>
+<p>{{ m.name }} is assigned to {{ n_open }} open issue{{ 's' if n_open != 1 }} in this project.</p>
+<form method="post" action="/projects/{{ p.id }}/members/{{ m.id }}/remove"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label><input type="checkbox" name="unassign_issues" value="1" id="unassign-issues"> Also unassign this user from the open issues of this project</label>
+<button type="submit">Remove member</button></form>{% endblock %}

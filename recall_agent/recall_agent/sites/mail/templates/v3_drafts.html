@@ -1,0 +1,7 @@
+{% extends "v3_base.html" %}{% from "macros.html" import pagination %}{% block title %}{{ folder|capitalize }}{% endblock %}
+{% block main %}<h1>{{ folder|capitalize }}</h1>{% include "v3_search.html" %}
+<table id="messages"><tr><th>To</th><th>Subject</th><th>{{ 'Sends' if folder == 'scheduled' else 'Date' }}</th></tr>
+{% for d in rows %}<tr id="{{ 'draft' if d.kind == 'draft' else 'msg' }}-{{ d.id }}"><td>{{ d.to_addr }}</td>
+<td><a href="{{ '/drafts/' if d.kind == 'draft' else '/m/' }}{{ d.id }}">{{ d.subject or '(no subject)' }}</a></td>
+<td>{% if folder == 'scheduled' %}Scheduled for {{ day_name(d.send_at) }}{% elif d.send_at %}{{ d.send_at[:10] }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="3">Nothing here.</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

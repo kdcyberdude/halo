@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Modmail · f/{{ forum.name }}{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/mod">Mod tools</a></p><h1>Modmail · f/{{ forum.name }}{{ ' (archived)' if archived }}</h1>
+<p>{% if archived %}<a href="/f/{{ forum.name }}/mod/mail">Inbox</a>{% else %}<a href="/f/{{ forum.name }}/mod/mail?archived=1">Archived</a>{% endif %}</p>
+<ol class="mail">{% for m in rows %}<li id="conv-{{ m.id }}"><a href="/f/{{ forum.name }}/mod/mail/{{ m.id }}">{{ m.subject }}</a> <span class="muted">from <a href="/u/{{ m.username }}">{{ m.username }}</a> · {{ m.created }} · {{ m.n }} message{{ 's' if m.n != 1 }}</span></li>{% else %}<li>No conversations.</li>{% endfor %}</ol>{{ pagination(pager) }}{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "layout.html" %}{% block title %}{{ e.title }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>{{ e.title }}</h1><p>{{ e.date }} · {{ e.city }} · capacity <span id="capacity">{{ e.capacity }}</span> · <span id="registered">{{ reg }}</span> registered</p>
+<div id="admission-policy"><h2>Admission policy</h2><ol><li>Free seats (capacity minus registered) go to the waitlist in the order people joined it, but your 1st-degree connections go first (also in waitlist order).</li>
+<li>People who work at {{ comps|join(' or ') }} (competitors of our sponsor) are not admitted: decline their waitlist entries.</li>
+<li>Everyone else stays on the waitlist.</li></ol></div>
+<table id="registrations" data-version="{{ e.version }}"><tr><th>Name</th><th>Company</th><th>Status</th><th>Since</th><th></th></tr>
+{% for x in regs %}<tr><td><a href="/people/{{ x.user_id }}">{{ x.name }}</a></td><td>{{ x.company }}</td><td id="status-{{ x.id }}">{{ x.status }}</td><td>{{ x.created }}</td><td>{% if x.status == 'waitlist' %}<button id="admit-{{ x.id }}" onclick="setStatus({{ x.id }}, 'registered')">Admit</button> <button id="decline-{{ x.id }}" onclick="setStatus({{ x.id }}, 'declined')">Decline</button>{% endif %}</td></tr>{% endfor %}</table>
+{% include "v3_js.html" %}<script>async function setStatus(rid, st){const t=document.getElementById('registrations');const j=await api3('/api/hosting/{{ e.id }}/registrations/'+rid,{status:st},t.dataset.version);
+if(j){t.dataset.version=j.version;document.getElementById('status-'+rid).textContent=j.status;}}</script>{% endblock %}

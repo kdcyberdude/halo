@@ -1,6 +1,6 @@
 {% extends "layout.html" %}{% block title %}{{ p.name }}{% endblock %}
-{% block content %}<h1>{{ p.name }}</h1><p class="muted">SKU {{ p.sku }} · {{ p.category }}</p>
-<p>{{ p.description }}</p><p>Price: <b id="price">${{ '%.2f'|format(p.price) }}</b> · {{ p.stock }} in stock</p>
+{% block content %}<h1>{{ p.name }}</h1><p class="muted">SKU {{ p.sku }} · {{ p.category }}{% if site.v3 and p.final_sale %} · <b id="final-sale">Final sale</b>{% endif %}</p>
+{% if p.photo %}<p><img id="product-photo" src="{{ p.photo }}" width="480" alt="Photo of {{ p.name }}"></p>{% endif %}<p>{{ p.description }}</p><p>Price: <b id="price">${{ '%.2f'|format(p.price) }}</b> · {{ p.stock }} in stock</p>
 <form method="post" action="/cart/add" id="add-to-cart"><input type="hidden" name="csrf_token" value="{{ csrf }}">
 <input type="hidden" name="product_id" value="{{ p.id }}"><label>Qty <input name="qty" type="number" min="1" value="1"></label>
 <button type="submit">Add to Cart</button></form>

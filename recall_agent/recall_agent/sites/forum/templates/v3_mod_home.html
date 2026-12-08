@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Mod tools · f/{{ forum.name }}{% endblock %}
+{% block content %}<h1>Moderation · f/{{ forum.name }}</h1><ul id="mod-menu">
+<li><a href="/f/{{ forum.name }}/mod/queue">Report queue</a> ({{ n_queue }})</li><li><a href="/f/{{ forum.name }}/mod/log">Moderation log</a></li>
+<li><a href="/f/{{ forum.name }}/mod/bans">Banned users</a></li><li><a href="/f/{{ forum.name }}/mod/mail">Modmail</a> ({{ n_mail }})</li>
+<li><a href="/f/{{ forum.name }}/mod/flair">User flair</a></li><li><a href="/f/{{ forum.name }}/mod/wiki-contributors">Wiki contributors</a></li>
+<li><a href="/f/{{ forum.name }}/rules">Rules</a></li><li><a href="/f/{{ forum.name }}/wiki">Wiki</a></li></ul>{% endblock %}

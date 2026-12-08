@@ -1,0 +1,5 @@
+{% extends "v3_base.html" %}{% block title %}{{ ct.name }}{% endblock %}
+{% block main %}<p><a href="/contacts">« Contacts</a></p><h1 id="contact-name">{{ ct.name }}</h1>
+<p>Email: <span id="contact-email">{{ ct.email }}</span> · <a href="/compose?{{ {'to': ct.email}|urlencode }}" id="email-contact">Send email</a></p>
+{% if ct.company %}<p>Company: {{ ct.company }}</p>{% endif %}<p id="birthday">Birthday: {{ day_name(ct.birthday) if ct.birthday else 'not set' }}</p>{% if ct.tz %}<p id="contact-tz">Time zone: {{ ct.tz }}</p>{% endif %}
+<p>Groups: {{ groups|join(', ') if groups else 'none' }}</p>{% endblock %}

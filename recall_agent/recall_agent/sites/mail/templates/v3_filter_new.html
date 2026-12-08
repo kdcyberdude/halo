@@ -1,0 +1,6 @@
+{% extends "v3_base.html" %}{% block title %}{{ 'Edit filter' if f.id else 'Create filter' }}{% endblock %}
+{% block main %}<h1>{{ 'Edit filter' if f.id else 'Create a filter' }}</h1><p class="muted">Matching is by text contained in each field (case-insensitive). Step 1 of 2: check which mail matches.</p>
+<form method="get" action="/settings/filters/preview" id="filter-criteria">{% if f.id %}<input type="hidden" name="id" value="{{ f.id }}">{% endif %}
+<label>From <input name="from_q" id="f-from" value="{{ f.from_q or '' }}"></label><label>To <input name="to_q" id="f-to" value="{{ f.to_q or '' }}"></label>
+<label>Subject <input name="subject_q" id="f-subject" value="{{ f.subject_q or '' }}"></label><label>Has the words <input name="has_words" id="f-has" value="{{ f.has_words or '' }}"></label>
+<button type="submit" id="filter-search">Search</button></form>{% endblock %}

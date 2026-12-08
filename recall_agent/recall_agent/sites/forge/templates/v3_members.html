@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}Members · {{ p.name }}{% endblock %}
+{% block content %}<h1>Project members</h1>{% include "_tabs.html" %}
+<table><tr><th>User</th><th>Name</th><th>Role</th><th>Last activity</th><th>Access expires</th><th></th></tr>{% for u in rows %}<tr id="member-{{ u.id }}"><td><a href="/users/{{ u.id }}">{{ u.username }}</a>{% if u.external %} <b class="badge external">External</b>{% endif %}{% if u.state == 'blocked' %} <b class="badge blocked">Blocked</b>{% endif %}</td><td>{{ u.name }}</td><td class="role">{{ u.role }}</td><td>{{ u.last_activity or '' }}</td><td class="expires">{{ u.expires_at or 'Never' }}</td>
+<td>{% if u.role != 'Owner' %}<a href="/projects/{{ p.id }}/members/{{ u.id }}/edit" id="edit-{{ u.id }}">Edit</a> · <a href="/projects/{{ p.id }}/members/{{ u.id }}/remove" id="remove-{{ u.id }}">Remove</a>{% endif %}</td></tr>{% endfor %}</table>
+<h2>Invite members</h2><form method="post" action="/projects/{{ p.id }}/members"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Username <input name="username"></label>
+<label>Role <select name="access_level">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label>
+<button type="submit">Invite</button></form>{% endblock %}

@@ -1,3 +1,3 @@
 <p class="muted"><a href="/projects/{{ p.id }}">{{ p.owner }} / <b>{{ p.name }}</b></a> ·
 <a href="/projects/{{ p.id }}/issues" id="tab-issues">Issues</a> · <a href="/projects/{{ p.id }}/milestones" id="tab-milestones">Milestones</a> ·
-<a href="/projects/{{ p.id }}/members" id="tab-members">Members</a></p>
+<a href="/projects/{{ p.id }}/members" id="tab-members">Members</a>{% if site.v3 %} · <a href="/projects/{{ p.id }}/merge_requests" id="tab-merge-requests">Merge requests</a> · <a href="/projects/{{ p.id }}/tree" id="tab-repository">Repository</a> · <a href="/projects/{{ p.id }}/branches" id="tab-branches">Branches</a> · <a href="/projects/{{ p.id }}/pipelines" id="tab-pipelines">Pipelines</a> · <a href="/projects/{{ p.id }}/activity" id="tab-activity">Activity</a> · <a href="/projects/{{ p.id }}/wikis" id="tab-wiki">Wiki</a> · <a href="/projects/{{ p.id }}/settings/access_tokens" id="tab-settings">Settings</a>{% endif %}</p>

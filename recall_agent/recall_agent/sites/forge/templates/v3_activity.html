@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}Activity · {{ p.name }}{% endblock %}
+{% block content %}<h1>Activity</h1>{% include "_tabs.html" %}
+<p>{% for k, label in [("all", "All"), ("issue", "Issue events"), ("merge_request", "Merge events"), ("push", "Push events")] %}<a href="?filter={{ k }}"{% if filter == k %} aria-current="page"{% endif %}>{{ label }}</a> {% endfor %}</p>
+<ul>{% for e in rows %}<li class="event">{{ e.created }} · <a href="/users/{{ e.user_id }}">{{ e.name }}</a> <span class="muted">@{{ e.username }}</span> {{ e.action }}{% if e.target_type == 'issue' %} issue <a href="/projects/{{ p.id }}/issues/{{ e.target_iid }}">#{{ e.target_iid }}</a> {{ e.issue_title }}{% elif e.target_type == 'merge_request' %} merge request <a href="/projects/{{ p.id }}/merge_requests/{{ e.target_iid }}">!{{ e.target_iid }}</a> {{ e.mr_title }}{% else %} to a branch{% endif %}</li>{% else %}<li>No activity.</li>{% endfor %}</ul>
+<nav class="pager">{% if next_url %}<a href="{{ next_url }}" rel="next">Older events</a>{% else %}No older events.{% endif %}</nav>{% endblock %}

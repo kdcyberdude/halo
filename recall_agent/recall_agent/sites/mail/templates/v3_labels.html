@@ -1,0 +1,5 @@
+{% extends "v3_base.html" %}{% block title %}Labels{% endblock %}
+{% block main %}<h1>Labels</h1><form method="post" action="/labels" id="new-label-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input name="name" id="new-label" placeholder="New label (Parent/Child for a sublabel)"> <button type="submit" id="create-label">Create label</button></form>
+<table id="labels-table"><tr><th>Label</th><th>Conversations</th><th></th></tr>{% for l in rows %}<tr id="label-{{ l.id }}"><td><a href="/?{{ {'label': l.name}|urlencode }}">{{ l.name }}</a></td><td>{{ l.n }}</td>
+<td><form class="inline" method="post" action="/labels/{{ l.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" aria-label="Delete label {{ l.name }}">Delete</button></form></td></tr>{% endfor %}</table>
+<p class="muted">Deleting a label removes it from its conversations; the conversations themselves stay where they are.</p>{% endblock %}

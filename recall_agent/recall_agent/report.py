@@ -62,7 +62,13 @@ def load(dirs: list[str], labels: dict[str, str] | None = None) -> list[dict]:
 def check_revs(rows: list[dict]) -> dict:
     """Raise BenchRevMismatch unless all rows share one bench_rev; return it and the harness_revs (with row counts per
     model × condition) so differing ones can be warned about. Also refuse two rows of one model, condition and
-    task_id: they would double-count and break the pairing (give the dirs distinct --label names)."""
+    task_id: they would double-count and break the pairing (give the dirs distinct --label names). A row of an older
+    revision counts as the newer one when its template did not change between them (tasks.SAME_AS)."""
+    from .tasks import SAME_AS
+    for r in rows:
+        new, changed = SAME_AS.get(r.get("bench_rev") or "", (None, ()))
+        if new and r.get("template_id") not in changed:
+            r["bench_rev"] = new
     benches = Counter(r.get("bench_rev") or "" for r in rows)
     if len(benches) > 1:
         by = defaultdict(set)
@@ -315,7 +321,7 @@ def markdown(res: dict, figures: list[str]) -> str:
     else:
         out += ["No other model shares task_ids with the base.", ""]
     end_keys = _order((k for e in res["ends"] for k in e["ends"]),
-                      ("success", "collateral", "infeasible_missed", "turn_limit", "wrong_done", "no_done", "error"))
+                      ("success", "collateral", "infeasible_missed", "turn_limit", "loop", "wrong_done", "no_done", "error"))
     out += ["## Episode ends and errors", "",
             _table(["model", "condition", *end_keys, "n"],
                    [[e["model"], e["condition"], *(e["ends"].get(k, 0) for k in end_keys), e["n"]] for e in res["ends"]]), ""]

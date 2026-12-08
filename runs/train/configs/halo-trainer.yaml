@@ -1,0 +1,37 @@
+# Halo side of the async loop: runs/train/halo_offline_stream.py reads this (every key is a Halo OfflineGRPOConfig or
+# script field). trainer.sh adds the per-GPU values and the output directory. The dataset is not named here: rows
+# arrive per round from the loop's run directory.
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+tools_field: tools
+advantage_method: z_norm          # unused: every row carries its stored advantage (tokenize_round)
+drop_degenerate_groups: false     # rows are singletons by construction
+loss_type: dapo                   # token-level: summed over an episode's calls it is REINFORCE over the trajectory
+policy_gradient_formulation: prob_weighted
+min_log_prob: -3.0
+kl_beta: 0.02                     # PEFT: the reference is the same model with adapters off (no second copy)
+max_prompt_length: 32768          # caps, not targets: a row that reaches one is refused, never cut
+max_completion_length: 8200
+use_chunked_grpo_logprobs: true
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16   # overridden per optimizer step when the loop sets extra.trajectories_per_step
+gradient_checkpointing: true
+learning_rate: 4.0e-05             # owner, Dec 7 19:55 IST: stay near the proven 2e-5 (RL, not SFT); was 2e-5 for rounds 1-17
+lr_scheduler_type: constant       # rounds restart the schedule; a constant rate is the same across them
+warmup_steps: 0
+max_grad_norm: 1.0
+num_train_epochs: 1               # one pass over a round's rows per trainer.train()
+max_steps: -1
+save_strategy: "no"               # the script saves each round's adapter as a policy version
+eval_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: none                   # scalars go to <run_dir>/tb/trainer (TensorBoard files + metrics.jsonl)
+dataloader_num_workers: 0
+seed: 42

@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Repository · {{ p.name }}{% endblock %}
+{% block content %}<h1>Repository</h1>{% include "_tabs.html" %}<p class="muted">Branch: main</p><ul>{% for f in rows %}<li><a href="/projects/{{ p.id }}/blob/{{ f.path }}">{{ f.path }}</a></li>{% endfor %}</ul>{% endblock %}

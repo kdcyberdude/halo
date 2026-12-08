@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% block title %}{{ x.name }}{% endblock %}
+{% block content %}<h1>Rule #{{ x.id }}: {{ x.name }}</h1><p>{{ x.discount }}% off · customer: {{ x.customer or 'any' }}{% if x.email %} ({{ x.email }}){% endif %} · uses per customer: {{ x.uses_per_customer or 'unlimited' }} · to {{ x.to_date or '—' }}</p>
+<h2>Coupon codes</h2><ul id="codes">{% for c in codes %}<li>{{ c.code }}</li>{% else %}<li class="muted">No codes yet.</li>{% endfor %}</ul>
+<form method="post" action="/admin/cart-rules/{{ x.id }}/coupons"><input type="hidden" name="csrf_token" value="{{ csrf }}"><label style="display:inline">Coupon code <input name="code"></label> <button type="submit">Generate</button></form>
+<p><a href="/admin/cart-rules">Back to rules</a></p>{% endblock %}

@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import Request
 
 from ..base import Site, one
+from ..hard import is_hard
 from .seed import ROLES
 
 
@@ -11,6 +12,10 @@ def create_app(db_path: str):
     s = Site("forge", "Forge", db_path, Path(__file__).parent / "templates",
              nav=[("Projects", "/"), ("Users", "/users"), ("Set status", "/profile/status")])
     app = s.app
+    with s.db() as c:  # v3 (hard pool) DBs carry merge_requests; v3-only pages and routes are gated on this flag
+        s.v3 = c.execute("SELECT 1 FROM sqlite_master WHERE name='merge_requests'").fetchone() is not None
+    if s.v3:
+        s.nav = s.nav + [("Help", "/help")]
 
     def project(c, pid):
         return one(c, "SELECT p.*, u.username AS owner FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.id=?", (pid,))
@@ -112,16 +117,26 @@ def create_app(db_path: str):
         with s.db() as c:
             p = project(c, pid)
             counts = dict(c.execute("SELECT state, COUNT(*) FROM issues WHERE project_id=? GROUP BY state", (pid,)).fetchall())
+            per = 10
+            if s.v3:
+                try:
+                    per = int(request.query_params.get("per_page", 20))
+                except ValueError:
+                    per = 20
+                per = per if per in (20, 50, 100) else 20
             rows, pager = s.paginate(request, c, "SELECT i.*, a.username AS assignee, m.title AS milestone, (SELECT group_concat("
                                      "l.name, ',') FROM issue_labels il JOIN labels l ON l.id=il.label_id WHERE il.issue_id=i.id) "
                                      "AS labels FROM issues i LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN milestones m ON "
-                                     f"m.id=i.milestone_id WHERE {' AND '.join(where)} ORDER BY i.number DESC", args, 10)
+                                     f"m.id=i.milestone_id WHERE {' AND '.join(where)} ORDER BY i.number DESC", args, per)
             opts = {"label": [x[0] for x in c.execute("SELECT name FROM labels WHERE project_id=? ORDER BY name", (pid,))],
                     "assignee": [x[0] for x in c.execute("SELECT u.username FROM members m JOIN users u ON u.id=m.user_id "
                                                          "WHERE m.project_id=? ORDER BY u.username", (pid,))],
                     "milestone": [x[0] for x in c.execute("SELECT title FROM milestones WHERE project_id=? ORDER BY due_date", (pid,))]}
         for r in rows:
             r["labels"] = r["labels"].split(",") if r["labels"] else []
+        if s.v3:
+            return s.render(request, "v3_issues.html", p=p, rows=rows, pager=pager, state=state, q=q, counts=counts,
+                            filters=filters, opts=opts, per=per)
         return s.render(request, "issues.html", p=p, rows=rows, pager=pager, state=state, q=q, counts=counts, filters=filters,
                         opts=opts)
 
@@ -160,6 +175,11 @@ def create_app(db_path: str):
                                  "WHERE issue_id=? ORDER BY ic.id", (i["id"],)).fetchall()
             team = c.execute("SELECT u.id, u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.project_id=? "
                              "ORDER BY u.username", (pid,)).fetchall()
+        if s.v3:
+            from .v3 import issue_extras
+            with s.db() as c:
+                extra = issue_extras(c, p, i, request.state.sess["user_id"])
+            return s.render(request, "v3_issue.html", p=p, i=i, comments=comments, team=team, **extra)
         return s.render(request, "issue.html", p=p, i=i, comments=comments, team=team)
 
     @app.post("/projects/{pid}/issues/{num}/state")
@@ -206,7 +226,7 @@ def create_app(db_path: str):
             p = project(c, pid)
             rows = c.execute("SELECT m.*, (SELECT COUNT(*) FROM issues i WHERE i.milestone_id=m.id) AS n_issues "
                              "FROM milestones m WHERE project_id=? ORDER BY due_date", (pid,)).fetchall()
-        return s.render(request, "milestones.html", p=p, rows=rows)
+        return s.render(request, "v3_milestones.html" if s.v3 else "milestones.html", p=p, rows=rows)
 
     @app.get("/projects/{pid}/milestones/new")
     def milestone_new(request: Request, pid: int):
@@ -232,9 +252,9 @@ def create_app(db_path: str):
         s.user(request)
         with s.db() as c:
             p = project(c, pid)
-            rows = c.execute("SELECT u.id, u.username, u.name, m.role FROM members m JOIN users u ON u.id=m.user_id "
-                             "WHERE m.project_id=? ORDER BY u.username", (pid,)).fetchall()
-        return s.render(request, "members.html", p=p, rows=rows, roles=ROLES)
+            rows = c.execute(f"SELECT u.id, u.username, u.name, m.role{', u.external, u.state, m.last_activity, m.expires_at' if s.v3 else ''} "
+                             "FROM members m JOIN users u ON u.id=m.user_id WHERE m.project_id=? ORDER BY u.username", (pid,)).fetchall()
+        return s.render(request, "v3_members.html" if s.v3 else "members.html", p=p, rows=rows, roles=ROLES)
 
     @app.post("/projects/{pid}/members")
     async def member_add(request: Request, pid: int):
@@ -246,7 +266,11 @@ def create_app(db_path: str):
             u = c.execute("SELECT id FROM users WHERE username=?", (f.get("username", "").lstrip("@"),)).fetchone()
             if not u or role not in ROLES:
                 return s.redirect(request, f"/projects/{pid}/members", "Unknown user or role", err=True)
-            c.execute("INSERT OR REPLACE INTO members VALUES(?,?,?)", (pid, u["id"], role))
+            if s.v3:  # v3 members have last_activity / expires_at too: a re-invite changes the role only
+                c.execute("INSERT INTO members(project_id, user_id, role) VALUES(?,?,?) "
+                          "ON CONFLICT(project_id, user_id) DO UPDATE SET role=excluded.role", (pid, u["id"], role))
+            else:
+                c.execute("INSERT OR REPLACE INTO members VALUES(?,?,?)", (pid, u["id"], role))
         return s.redirect(request, f"/projects/{pid}/members", f"{f['username']} was added as {role}")
 
     if s.v2:
@@ -265,4 +289,10 @@ def create_app(db_path: str):
                     c.execute("UPDATE projects SET stars=stars-1 WHERE id=?", (pid,))
                 n = c.execute("SELECT stars FROM projects WHERE id=?", (pid,)).fetchone()[0]
             return s.ok(f"{'Starred' if want else 'Unstarred'} {p['name']}", starred=want, stars=n)
+    if s.v3:
+        from .v3 import add_v3_routes
+        add_v3_routes(s, app, project, issue)
+    if is_hard(db_path):  # hard set (version 4 DBs only): sites/forge/hard.py
+        from .hard import register
+        register(s)
     return app

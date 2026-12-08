@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}New cart price rule{% endblock %}
+{% block content %}<h1>New cart price rule</h1><form method="post" action="/admin/cart-rules"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<label>Rule name <input name="name"></label><label>Discount (%) <input name="discount"></label>
+<label>Only for the customer with email (optional) <input name="customer_email"></label>
+<label>Uses per customer (0 = unlimited) <input name="uses_per_customer" value="0"></label><label>To date <input name="to_date" placeholder="YYYY-MM-DD"></label>
+<button type="submit">Save Rule</button></form><p class="muted">Coupon codes are added on the rule's page after you save it.</p>{% endblock %}

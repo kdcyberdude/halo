@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Posts to review · {{ g.name }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Posts to review · <a href="/groups/{{ g.id }}">{{ g.name }}</a></h1><p>Choose a decision for each post, then apply them all at once.</p>
+<form method="post" action="/groups/{{ g.id }}/queue" id="queue-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="review_token" value="{{ tok }}">
+<table><tr><th>Author</th><th>Post</th><th>Date</th><th>Decision</th></tr>{% for p in rows %}<tr><td><a href="/groups/{{ g.id }}/members/{{ p.author_id }}">{{ p.name }}</a></td><td>{{ p.body }}</td><td>{{ p.created }}</td>
+<td><select name="decision_{{ p.id }}" id="decision-{{ p.id }}"><option value="">Decide later</option><option value="approve">Approve</option><option value="remove">Remove</option></select></td></tr>{% else %}<tr><td colspan="4">Nothing to review.</td></tr>{% endfor %}</table>
+<button type="submit" id="apply-decisions">Apply decisions</button></form>{% endblock %}

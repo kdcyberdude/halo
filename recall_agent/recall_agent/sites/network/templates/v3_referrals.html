@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Referral requests{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Referral requests</h1><p><a href="/hiring/referral-policy">Referral policy</a></p><table><tr><th>From</th><th>Posting</th><th>Received</th><th>Status</th><th></th></tr>
+{% for x in rows %}<tr><td><a href="/people/{{ x.from_id }}">{{ x.name }}</a></td><td><a href="/jobs/{{ x.job_id }}">{{ x.title }} · {{ x.city }}</a></td><td>{{ x.created }}</td><td>{{ x.status }}</td><td>{% if x.status == 'pending' %}
+<form class="inline" method="post" action="/referrals/{{ x.id }}/refer"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="refer-{{ x.id }}">Refer</button></form>
+<form class="inline" method="post" action="/referrals/{{ x.id }}/decline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" id="decline-{{ x.id }}">Decline</button></form>{% endif %}</td></tr>{% endfor %}</table>{{ pagination(pager) }}
+<h2>Referrals you made</h2><table id="made"><tr><th>Candidate</th><th>Posting</th><th>Date</th></tr>{% for x in made %}<tr><td>{{ x.name }}</td><td>{{ x.title }} · {{ x.city }} (#{{ x.job_id }})</td><td>{{ x.created }}</td></tr>{% endfor %}</table>{% endblock %}

@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Stock counts{% endblock %}
+{% block content %}<h1>Stock count batches</h1><table><tr><th>Batch</th><th>Counted on</th><th>Lines</th><th>Status</th></tr>{% for b in rows %}<tr><td><a href="/admin/stock-counts/{{ b.id }}">{{ b.code }}</a></td><td>{{ b.counted_on }}</td><td>{{ b.n }}</td><td>{{ b.status }}</td></tr>{% endfor %}</table>{% endblock %}

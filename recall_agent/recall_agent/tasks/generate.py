@@ -15,7 +15,11 @@ from .templates import TEMPLATES, Task, TaskTemplate
 # or verdict (tests/test_tasks_v2_grading.py pins a fingerprint of generation to it). eval and collect write it into
 # every row ("bench_rev"), collect's resume and build_grpo's groups key on it, so rollouts of a changed task never mix
 # with old ones. v0/v1 are frozen: "" (also what rows written before revisions existed read as).
-BENCH_REV = {0: "", 1: "", 2: "2026-12-05.2"}
+BENCH_REV = {0: "", 1: "", 2: "2026-12-05.2", 3: "v3.1", 4: "hard-dev"}  # 4: the hard set (tasks/hard.py)
+# A revision that changed only some templates: rows of an older revision stay valid for every other template (their
+# instances are byte-identical; checked per template before the bump). report.check_revs reads them as the new one.
+# v3.1 (Dec 6): network.v3.pb_dedupe_candidates no longer samples a same-stage, same-day tie (dates carry no time).
+SAME_AS = {"v3.0": ("v3.1", frozenset({"network.v3.pb_dedupe_candidates"}))}
 
 
 def bench_rev(version: int) -> str:
@@ -97,7 +101,12 @@ def _sibling_params(t: TaskTemplate, seed: int, i: int, params: dict) -> dict:
     for j in range(SIBLING_SEEDS):
         data_seed = seed + SIBLING_SEED_OFFSET + SIBLING_SEED_STEP * j
         for k in range(12):
-            sib = _sample(t, seed, f"{i}:sibling:{k}" if j == 0 else f"{i}:sibling:{j}:{k}", t.sample_sibling, data_seed)
+            try:
+                sib = _sample(t, seed, f"{i}:sibling:{k}" if j == 0 else f"{i}:sibling:{j}:{k}", t.sample_sibling, data_seed)
+            except Exception:  # v3 samplers can find no instance in a sibling seed's data: try the next one
+                if t.version < 3:
+                    raise
+                continue
             if canonical_goal(sib, fields) == goal:
                 continue
             sib = {**sib, "_seed": data_seed}
@@ -139,6 +148,10 @@ def generate_with_shortfalls(split: str, seed: int, n_per_template: int = 1,
                     task = make_task(t, seed, i)
                 except (IndexError, RuntimeError):  # this seed's data has no valid target for the template: skip it
                     continue                        # (deterministic; ~1% of seeds for a few v1 templates)
+                except Exception:  # v3 samplers in development: a crash skips that instance, never the whole split
+                    if t.version < 3:
+                        raise
+                    continue
                 if t.version < 2:
                     out.append(task)
                 elif (goal := canonical_goal(task.params, intent_fields(t))) not in goals:

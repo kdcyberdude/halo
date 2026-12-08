@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Revoke {{ t.name }} · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}<h1>Revoke the {{ t.name }} token?</h1><p>Anything using it stops working immediately. Revoked tokens cannot be restored.</p>
+<form method="post" action="/projects/{{ p.id }}/settings/access_tokens/{{ t.id }}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="confirm_token" value="{{ token }}">
+<button type="submit">Revoke token</button></form>{% endblock %}

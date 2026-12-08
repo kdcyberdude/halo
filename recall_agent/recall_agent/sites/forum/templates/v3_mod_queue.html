@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Report queue · f/{{ forum.name }}{% endblock %}
+{% block content %}<p><a href="/f/{{ forum.name }}/mod">Mod tools</a></p><h1>Report queue · f/{{ forum.name }}</h1>
+<ol class="queue">{% for p in rows %}<li id="queue-{{ p.id }}"><a href="/posts/{{ p.id }}">{{ p.title }}</a> <span class="muted">by <a href="/u/{{ p.author }}">{{ p.author }}</a> · {{ p.created }}{% if p.flair %} · [{{ p.flair }}]{% endif %}{% if p.status == 'approved' %} · approved earlier{% endif %}</span>
+<br>{{ p.reports|length }} report{{ 's' if p.reports|length != 1 }}: {% for x in p.reports %}“{{ x.reason }}”{{ ", " if not loop.last }}{% endfor %}</li>{% else %}<li>The queue is empty.</li>{% endfor %}</ol>{{ pagination(pager) }}{% endblock %}

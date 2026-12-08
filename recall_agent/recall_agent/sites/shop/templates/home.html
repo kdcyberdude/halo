@@ -1,5 +1,5 @@
 {% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Store{% endblock %}
 {% block content %}<h1>Shop all products</h1>{{ search(q, "Search products or SKU") }}
 <p>Categories: <a href="/">All</a>{% for c in cats %} · <a href="/?category={{ c }}">{{ c }}</a>{% endfor %}</p>
-<ul class="products">{% for p in products %}<li><a href="/product/{{ p.id }}">{{ p.name }}</a> — ${{ '%.2f'|format(p.price) }}</li>{% else %}<li>No products found.</li>{% endfor %}</ul>
+<ul class="products">{% for p in products %}<li>{% if p.photo %}<img src="{{ p.photo }}" width="96" height="96" alt="Photo of {{ p.name }}"> {% endif %}<a href="/product/{{ p.id }}">{{ p.name }}</a> — ${{ '%.2f'|format(p.price) }}</li>{% else %}<li>No products found.</li>{% endfor %}</ul>
 {{ pagination(pager) }}{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Return items of #{{ o.id }}{% endblock %}
+{% block content %}<h1>Request a return: order #{{ o.id }}</h1><p>Placed {{ o.created }}. See our <a href="/pages/returns">returns policy</a>.</p>
+<form method="post" action="/account/orders/{{ o.id }}/return" id="return-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="rma_key" value="{{ rma_key }}">
+<table><tr><th>Return</th><th>Product</th><th>Qty</th><th>Reason</th></tr>{% for x in lines %}<tr><td><input type="checkbox" name="item_{{ x.product_id }}" value="1" id="item-{{ x.product_id }}"{{ ' disabled' if x.returned }}></td><td>{{ x.name }}{% if x.final_sale %} (Final sale){% endif %}{% if x.returned %} (return requested){% endif %}</td>
+<td><input name="qty_{{ x.product_id }}" type="number" min="1" max="{{ x.qty }}" value="{{ x.qty }}"></td><td><select name="reason_{{ x.product_id }}">{% for r in reasons %}<option>{{ r }}</option>{% endfor %}</select></td></tr>{% endfor %}</table>
+<button type="submit">Submit return request</button></form>{% endblock %}

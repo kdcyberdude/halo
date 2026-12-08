@@ -1,0 +1,10 @@
+{% extends "v3_base.html" %}{% block title %}Compose{% endblock %}
+{% block main %}<h1>{{ {'reply': 'Reply', 'reply_all': 'Reply all', 'forward': 'Forward'}.get(mode, 'New message') }}</h1>
+<form method="post" action="/drafts" id="compose-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="reply_to_id" value="{{ pre.reply_to_id }}"><input type="hidden" name="forward_of" value="{{ pre.forward_of }}">
+<label>To <input name="to" id="to" value="{{ pre.to }}" size="60"></label><label>Cc <input name="cc" id="cc" value="{{ pre.cc }}" size="60"></label>
+<label>Subject <input name="subject" id="subject-input" value="{{ pre.subject }}" size="60"></label>
+<label>Message<br><textarea name="body" id="body-input">{{ pre.body }}</textarea></label>
+{% if pre.atts and mode == 'forward' %}<p>Attachments forwarded: {% for a in pre.atts %}📎 {{ a.filename }} ({{ size(a.size_kb) }}) {% endfor %}</p>{% endif %}
+<button type="submit" id="save-draft">Save and review</button></form>
+{% if pre.orig %}<div class="card muted"><p>{{ 'Forwarded message' if mode == 'forward' else 'Replying to' }}: {{ pre.orig.sender_name }} &lt;{{ pre.orig.sender_email }}&gt;, {{ pre.orig.received }}</p><p>{{ pre.orig.body }}</p></div>{% endif %}{% endblock %}

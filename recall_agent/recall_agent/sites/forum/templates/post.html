@@ -6,5 +6,5 @@ if(j){b.textContent=j.subscribed?'Unsubscribe':'Subscribe';}}</script>{% endif %
 <h2>{{ comments|length }} comments</h2>
 <form method="post" action="/posts/{{ p.id }}/comments" id="comment-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
 <label>Add a comment <textarea name="body"></textarea></label><button type="submit">Post comment</button></form>
-{% for c in comments %}<div class="card comment" id="comment-{{ c.id }}"{% if c.parent_id %} style="margin-left:32px"{% endif %}><b>{{ c.author }}</b>: {{ c.body }}
+{% for c in comments %}<div class="card comment" id="comment-{{ c.id }}"{% if c.parent_id %} style="margin-left:32px"{% endif %}><b>{{ c.author }}</b>{% if site.v3 %}{% if comment_flairs[c.author_id] %} <span class="user-flair">[{{ comment_flairs[c.author_id] }}]</span>{% endif %} <span class="muted">{{ c.created }}</span>{% if c.status == 'removed' %} <span class="tag">[removed by moderators]</span>{% endif %}{% endif %}: {{ c.body }}{% if site.v3 and mod and c.status != 'removed' %} <button class="mod-remove-comment" id="rm-comment-{{ c.id }}" onclick="api('/api/mod/comments/{{ c.id }}/remove',{}).then(j=>{if(j)this.disabled=true})">Remove</button>{% endif %}
 <a href="/posts/{{ p.id }}/comments/{{ c.id }}/reply">Reply</a></div>{% endfor %}{% endblock %}

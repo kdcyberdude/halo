@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}Groups{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Your groups</h1><table><tr><th>Group</th><th>Your role</th><th>Membership requests</th><th>Posts to review</th></tr>
+{% for g in rows %}<tr><td><a href="/groups/{{ g.id }}">{{ g.name }}</a></td><td>{{ g.role }}</td><td><a href="/groups/{{ g.id }}/requests">{{ g.pending }}</a></td><td><a href="/groups/{{ g.id }}/queue">{{ g.queued }}</a></td></tr>{% endfor %}</table>{% endblock %}

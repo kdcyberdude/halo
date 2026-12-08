@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Hires{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Hires</h1><table><tr><th>Hire</th><th>Posting</th><th>Level</th><th>Start date</th><th>End date</th><th>Source</th></tr>
+{% for h in rows %}<tr><td><a href="/hiring/applications/{{ h.id }}">{{ h.name }}</a></td><td>{{ h.title }}</td><td>{{ h.level }}</td><td>{{ h.start_date }}</td><td>{{ h.end_date }}</td><td>{{ h.source|capitalize }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

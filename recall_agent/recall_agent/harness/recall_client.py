@@ -5,8 +5,11 @@ endpoint cards and serves recall_lookup / recall_replay (same schemas and output
 One MCP session = one episode: `bind` gives it the page's CDP target id, the site-name -> origin map and the card
 stores it reads / writes; `record` turns the traffic since the last bind/record into cards in the write store.
 
-browser-recall's checkout is found at $BROWSER_RECALL_DIR, else next to this project (halo/browser-recall). It also
+The browser-recall checkout is found at $BROWSER_RECALL_DIR, inside the project, or beside the project checkout. It also
 holds the in-page JS shared by both sides (daemon/replay-page-js.json, see `page_js`).
+
+The daemon runs under $PI_NODE (the Node pi runs on), else `node` on PATH: its native addon (better-sqlite3) only works
+under the Node it was built with, so install browser-recall's node_modules with that same Node.
 """
 from __future__ import annotations
 
@@ -22,7 +25,11 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-BROWSER_RECALL = Path(os.environ.get("BROWSER_RECALL_DIR") or Path(__file__).resolve().parents[3] / "browser-recall")
+LIVE_RECALL_VERSION = "episode-v1"
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_BUNDLED_RECALL = _PROJECT_ROOT / "browser-recall"
+BROWSER_RECALL = Path(os.environ.get("BROWSER_RECALL_DIR") or (
+    _BUNDLED_RECALL if _BUNDLED_RECALL.exists() else _PROJECT_ROOT.parent / "browser-recall"))
 
 
 @lru_cache(maxsize=None)
@@ -78,13 +85,16 @@ class RecallMCP:
 
     async def bind(self, *, target_id: str | None = None, sites: dict[str, str] | None = None,
                    stores: list[str] | None = None, write_store: str | None = None,
-                   max_resp_get: int | None = None) -> dict:
-        """Bind this session to a page (CDP target id), sites and card stores; starts a recording window."""
+                   max_resp_get: int | None = None, live: bool | None = None) -> dict:
+        """Bind this session to a page (CDP target id), sites and card stores; starts a recording window. live: every
+        recall_lookup first records the page's traffic so far, so the episode's own requests are cards (real use)."""
         args = {"target_id": target_id, "sites": sites, "stores": stores, "write_store": write_store,
-                "max_resp_get": max_resp_get}
+                "max_resp_get": max_resp_get, "live": live}
         r = await self.rpc("recall/bind", {k: v for k, v in args.items() if v is not None})
         if not r.get("ok"):
             raise RuntimeError(f"recall/bind failed: {r.get('error')}")
+        if live and (r.get("live") is not True or r.get("live_version") != LIVE_RECALL_VERSION):
+            raise RuntimeError(f"Recall daemon did not enable live recording {LIVE_RECALL_VERSION} for this episode")
         return r
 
     async def record(self, note: str = "", store: str | None = None) -> dict:
@@ -140,7 +150,8 @@ class Daemon:
         Path(cfg).write_text(json.dumps(self.config()))
         env = {**os.environ, "RECALL_CONFIG_PATH": cfg, "RECALL_DB_PATH": self.db}
         self._log = open(os.path.join(self.dir, "daemon.log"), "w")
-        self.proc = subprocess.Popen(["node", "daemon/index.js"], cwd=BROWSER_RECALL, env=env, stdout=self._log,
+        node = os.environ.get("PI_NODE") or shutil.which("node") or "node"
+        self.proc = subprocess.Popen([node, "daemon/index.js"], cwd=BROWSER_RECALL, env=env, stdout=self._log,
                                      stderr=subprocess.STDOUT)
         end = time.time() + timeout
         while time.time() < end:
@@ -153,8 +164,15 @@ class Daemon:
             except Exception:
                 pass
             time.sleep(0.2)
-        self.stop()
-        raise RuntimeError(f"browser-recall daemon did not connect to the browser; see {self._log.name}")
+        code = self.proc.poll()
+        self.stop(keep_dir=True)  # keep the log the error points to
+        tail = Path(self._log.name).read_text(errors="replace")[-2000:]
+        if code is None:
+            raise RuntimeError(f"browser-recall daemon did not connect to the browser in {timeout:.0f}s; see "
+                               f"{self._log.name}:\n{tail}")
+        hint = (f" (crashed: is browser-recall's better-sqlite3 built for {node}? `npm rebuild` there with it)"
+                if code < 0 else "")
+        raise RuntimeError(f"browser-recall daemon ({node}) exited with code {code}{hint}; see {self._log.name}:\n{tail}")
 
     @property
     def mcp_url(self) -> str:

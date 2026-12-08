@@ -1,0 +1,43 @@
+# The loop on two Hugging Face Jobs (one RTX PRO 6000 each). This file is given to the ROLLOUT job
+# (runs/train/hf_rollout_entry.sh, LOOP_CONFIG); the trainer job reads its config.json through the file exchange
+# (recall_agent/train/share.py), so the trainer's keys live here too. Fields: recall_agent/train/config.py.
+trainer_gpu: rtx6000
+inference_gpu: rtx6000     # max_running 64, mem_fraction 0.88, 36 episodes (config.py GPUS; GUESS, not measured)
+# row_cap and rows_per_round come from the rtx6000 profile in config.py (30000 tokens, 64 rows; measured Dec 7)
+model: mini
+upstream: http://127.0.0.1:30000
+samples: 4                 # independent rollouts per task instance
+conditions: [task]
+live_recall: true
+temperature: 1.0
+reasoning_effort: "off"     # thinking off: base solves more with it (37 vs 25 of 110 train rows) in about 30% less time per task
+episode_timeout_s: 2400    # failed episodes ran into the 3600 s cap (median 3,603 s); solved ones took a median 1,950 s
+episodes: 48               # in flight; at 36 the server's KV pool was 60% used and nothing queued
+reload: sglang_disk        # refold the slot in place, then update_weights_from_disk (3 s on the box); restart: 2-3 min idle per policy
+base_release: /root/models/Inkling-2-Mini   # the entry downloads the checkpoint here
+serve_cmd: bash runs/train/hf_rollout_entry.sh serve   # sglang in this container, no docker
+# trainer side (read by the trainer job from config.json; a change needs a new trainer job, see trainer.sh)
+row_unit: segment          # window rows: consecutive calls that extend one prefix train in one forward pass (buffer.py);
+                           # measured on long-1's episodes: 4.4 calls per row at 16% more tokens per row than call rows
+completion_cap: 8000       # tokens of a window's replies + tool results; the trainer's max_completion_length is 8200
+rows_per_episode: 100000   # every window of every rollout of a group trains (whole trajectories, compactions included; owner, Dec 7):
+                           # no sampling, weight 1; a round is whole groups until 64 rows are reached, so it can be much longer
+max_staleness: 8           # policy versions; a window is as old as its first call
+hints: false              # same task prompt as inference
+keep_all_pass: true        # Faster verified rollouts can provide signal even when every sample solves the task.
+max_dwell: 40
+seed_start: 24000
+seed_end: 27999
+extra:
+  natural_share: 0.25       # top-level draws from the start: they are what the 50% bar is measured on
+  negative_tokens: 300000    # a pushed-down rollout over this many trainer tokens has its windows sampled (upweighted)
+  adv_std_floor: 0.15        # near-equal rewards in a group give small advantages
+  solved_never_negative: true  # owner: a solve is a solve; a slow solve is never pushed down
+  trajectories_per_step: 8   # owner, Dec 7 22:45 IST: 8+ whole rollouts per update, for more updates (was 18)
+  reuse_after_s: 300         # owner, Dec 7 22:45 IST: no new rollouts for 5 min (the box is slow or down): retrain
+  reuse_max_staleness: 16    #   earlier rollouts instead of waiting (least-used groups first)
+  # earlier note:  # owner, Dec 7 18:30 IST: one optimizer step = 8 or more WHOLE rollouts (all windows of
+                             #   each, compactions included); replaces 16 rows per step
+  own_server: false        # the entry starts the server once; a new policy is a hot reload (needs SGLANG_ADMIN_API_KEY)
+  sglang_slot: /root/run/served/slot        # hard-link copy of the base, refolded in place per policy
+  sglang_model_path: /root/run/served/slot  # the path the server reloads (same container, same path)

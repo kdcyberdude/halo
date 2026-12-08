@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}{{ b.code }}{% endblock %}
+{% block content %}<h1>Price list {{ b.code }} ({{ b.supplier }})</h1><p>Received {{ b.received }} · see the <a href="/admin/policies/margins">margin policy</a> · today is {{ today }}</p>
+<table id="list-lines"><tr><th>SKU</th><th>New cost</th><th>Effective</th></tr>{% for x in rows %}<tr><td><a href="/admin/products?q={{ x.sku }}">{{ x.sku }}</a></td><td>${{ '%.2f'|format(x.cost) }}</td><td>{{ x.effective }}</td></tr>{% endfor %}</table>{{ pagination(pager) }}{% endblock %}

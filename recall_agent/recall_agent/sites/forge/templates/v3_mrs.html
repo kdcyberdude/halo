@@ -1,0 +1,5 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}Merge requests · {{ p.name }}{% endblock %}
+{% block content %}<h1>Merge requests</h1>{% include "_tabs.html" %}
+<p><a href="?state=opened">Open {{ counts.get('opened', 0) }}</a> · <a href="?state=merged">Merged {{ counts.get('merged', 0) }}</a> · <a href="?state=closed">Closed {{ counts.get('closed', 0) }}</a> · <a href="?state=all">All</a></p>
+<ul>{% for m in rows %}<li><a href="/projects/{{ p.id }}/merge_requests/{{ m.iid }}">{{ m.title }}</a> <span class="muted">!{{ m.iid }} · {{ m.state }} · by {{ m.author }} · {{ m.source_branch }} → {{ m.target_branch }} · {{ m.n_threads }} threads</span></li>{% else %}<li>No merge requests.</li>{% endfor %}</ul>
+{{ pagination(pager) }}{% endblock %}

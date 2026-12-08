@@ -1,0 +1,18 @@
+{% extends "layout.html" %}{% block title %}{{ p.name }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>{{ p.name }}{% if otw %} <span id="open-to-work" class="card">#OpenToWork</span>{% endif %}</h1><p>{{ p.headline }}</p><p>Company: <b id="company">{{ p.company }}</b> · {{ p.city }}</p><p>Open to work: <b id="otw-status">{{ 'Yes' if otw else 'No' }}</b></p>
+{% if p.id == me.id %}<p class="muted">This is you.</p>
+{% elif connected %}<p>1st-degree connection{% if since %} · connected on <span id="since">{{ since }}</span>{% endif %} · <a href="/messages/{{ p.id }}" id="message-link">Message</a></p>
+{% elif pending %}<p id="pending">Invitation pending</p>
+{% else %}<div id="connect-box"><button id="connect-btn" onclick="document.getElementById('note-box').hidden=false">Connect</button>
+<div id="note-box" hidden><label>Add a note (optional) <textarea id="note"></textarea></label><button id="send-invite" onclick="invite()">Send invitation</button></div></div>
+<script>async function invite(){const j=await api('/api/invitations',{recipient_id:{{ p.id }},message:document.getElementById('note').value});
+if(j){document.getElementById('connect-box').textContent='Invitation pending';}}</script>{% endif %}
+<h2>Experience</h2><table id="experience"><tr><th>Title</th><th>Company</th><th>From</th><th>To</th></tr>
+{% for e in exp %}<tr><td>{{ e.title }}</td><td>{{ e.company }}</td><td>{{ e.start }}</td><td>{{ e.end or 'present' }}</td></tr>{% endfor %}</table>
+<h2>Skills</h2><ul id="skills">{% for k in skills %}<li>{{ k.name }} · <span id="endorse-count-{{ k.id }}">{{ k.n }}</span> endorsements
+{% if p.id != me.id %}<button id="endorse-{{ k.id }}" onclick="endorse({{ k.id }})">{{ 'Endorsed' if k.mine else 'Endorse' }}</button>{% endif %}</li>{% endfor %}</ul>
+{% if p.id != me.id %}<h2>Talent pools</h2><p>{% if in_pools %}In: {{ in_pools|join(', ') }}{% else %}Not in any of your talent pools.{% endif %}</p>
+<label>Add to talent pool <select id="pool">{% for t in pools %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></label>
+<button id="pool-btn" onclick="api('/api/talent/'+document.getElementById('pool').value+'/members',{user_id:{{ p.id }}})">Add to pool</button>{% endif %}
+<script>async function endorse(id){const b=document.getElementById('endorse-'+id);const j=await api('/api/skills/'+id+'/endorse',{endorse:b.textContent!=='Endorsed'});
+if(j){b.textContent=j.endorsed?'Endorsed':'Endorse';document.getElementById('endorse-count-'+id).textContent=j.count;}}</script>{% endblock %}

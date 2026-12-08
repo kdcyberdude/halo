@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Collections{% endblock %}
+{% block content %}<h1>Catalog › Collections</h1><p class="muted">Curated product groups shown on the storefront.</p>
+<table><tr><th>Collection</th><th>Products</th><th>Created</th></tr>
+{% for co in rows %}<tr id="collection-{{ co.id }}"><td><a href="/admin/collections/{{ co.id }}">{{ co.name }}</a></td><td>{{ co.n }}</td><td>{{ co.created }}</td></tr>{% endfor %}</table>{% endblock %}

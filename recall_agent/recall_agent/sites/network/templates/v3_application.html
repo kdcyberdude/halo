@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% block title %}Apply · {{ j.title }}{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Apply to {{ j.title }}</h1><p>{{ j.company }} · {{ j.city }}</p>
+{% if a.status != 'draft' %}<p>Submitted on {{ a.created }}.</p>{% else %}
+<form method="post" action="/applications/{{ a.id }}/submit" id="apply-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="token" value="{{ tok }}">
+<label>Resume <select name="resume" id="resume"><option value="">Choose a resume</option>{% for x in resumes %}<option>{{ x.name }}</option>{% endfor %}</select></label>
+{% for k, q, yn in qs %}<label>{{ q }} {% if yn %}<select name="q_{{ k }}" id="q-{{ k }}"><option value=""></option><option{{ ' selected' if answers.get(k) == 'Yes' }}>Yes</option><option{{ ' selected' if answers.get(k) == 'No' }}>No</option></select>
+{% else %}<input name="q_{{ k }}" id="q-{{ k }}" value="{{ answers.get(k, '') }}">{% endif %}</label>{% endfor %}
+<button type="submit" id="submit-application">Submit application</button></form>{% endif %}{% endblock %}

@@ -1,0 +1,4 @@
+{% extends "layout.html" %}{% block title %}Promotion budget{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><h1>Job promotion budget</h1><p id="budget">Budget for December 2026: ${{ '{:,}'.format(budget) }} · spent: ${{ '{:,}'.format(spent) }} · remaining: ${{ '{:,}'.format(budget - spent) }}</p>
+<h2>Daily rates</h2><table>{% for lvl, rate in rates.items() %}<tr><th>{{ lvl }}</th><td>${{ rate }} per day</td></tr>{% endfor %}</table>
+<h2>Promotions this month</h2><table><tr><th>Posting</th><th>Days</th><th>Cost</th><th>Date</th></tr>{% for p in promos %}<tr><td>{{ p.title }} · {{ p.city }}</td><td>{{ p.days }}</td><td>${{ p.cost }}</td><td>{{ p.created }}</td></tr>{% endfor %}</table>{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination, search %}{% block title %}Branches · {{ p.name }}{% endblock %}
+{% block content %}<h1>Branches</h1>{% include "_tabs.html" %}{{ search(q, "Filter by branch name") }}
+<p><a href="/projects/{{ p.id }}/branches/delete_merged" id="delete-merged">Delete merged branches</a></p>
+<table><tr><th>Branch</th><th>Last commit</th><th></th></tr>{% for b in rows %}<tr class="branch"><td><code class="branch-name">{{ b.name }}</code>{% if b.name == 'main' %} <b class="badge">default</b>{% endif %}{% if b.protected %} <b class="badge">protected</b>{% endif %}{% if b.merged %} <b class="badge merged">merged</b>{% endif %}</td><td>{{ b.sha[:8] }} · {{ b.last_commit }}</td>
+<td>{% if not b.protected %}<a href="/projects/{{ p.id }}/branches/delete?branch={{ b.name|urlencode }}" class="delete-branch">Delete</a>{% endif %}</td></tr>{% endfor %}</table>
+{{ pagination(pager) }}{% endblock %}

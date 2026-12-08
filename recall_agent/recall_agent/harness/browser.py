@@ -177,6 +177,7 @@ class BrowserSession:
     def __init__(self, context: BrowserContext, page: Page):
         self.context, self.page = context, page
         self._last: dict | None = None  # previous raw snapshot, for diff_snapshots
+        self.cdp_port: int | None = None  # the pool's Chromium debugging port (recall_backend browser_recall)
         self._inflight: set = set()
         context.on("request", lambda r: self._inflight.add(r))
         context.on("requestfinished", lambda r: self._inflight.discard(r))
@@ -235,9 +236,13 @@ class BrowserSession:
 
     async def target_id(self) -> str:
         """The page's CDP target id (a browser-recall MCP session is bound to it)."""
+        return (await self.target_info())["targetId"]
+
+    async def target_info(self) -> dict:
+        """The page's CDP targetInfo (targetId, browserContextId, url, ...)."""
         cdp = await self.context.new_cdp_session(self.page)
         try:
-            return (await cdp.send("Target.getTargetInfo"))["targetInfo"]["targetId"]
+            return (await cdp.send("Target.getTargetInfo"))["targetInfo"]
         finally:
             await cdp.detach()
 
@@ -278,19 +283,22 @@ class BrowserPool:
         return self.daemon
 
     async def recall_session(self, session: BrowserSession | None = None, *, sites: dict[str, str] | None = None,
-                             stores: list[str] | None = None, write_store: str | None = None) -> RecallMCP:
+                             stores: list[str] | None = None, write_store: str | None = None,
+                             live: bool | None = None) -> RecallMCP:
         """A new MCP session (one per episode), bound to `session`'s page, the sites and the card stores it reads
         and writes. Close it with `await m.close()` when the episode ends."""
         m = await (await self.recall_daemon()).session()
         await m.bind(target_id=await session.target_id() if session else None, sites=sites, stores=stores,
-                     write_store=write_store, max_resp_get=config.CFG.max_resp_get)
+                     write_store=write_store, max_resp_get=config.CFG.max_resp_get, live=live)
         return m
 
     async def new_session(self, cookies: list[dict] | None = None) -> BrowserSession:
         ctx = await self.browser.new_context(viewport={"width": 1280, "height": 900})
         if cookies:
             await ctx.add_cookies(cookies)
-        return BrowserSession(ctx, await ctx.new_page())
+        s = BrowserSession(ctx, await ctx.new_page())
+        s.cdp_port = self.cdp_port
+        return s
 
     async def stop(self):
         if self.daemon:

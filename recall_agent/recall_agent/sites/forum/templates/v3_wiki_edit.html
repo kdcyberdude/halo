@@ -1,0 +1,6 @@
+{% extends "layout.html" %}{% block title %}Edit {{ pg.title }}{% endblock %}
+{% block content %}<h1>Edit {{ pg.title }} (f/{{ forum.name }} wiki)</h1>{% if conflict %}<p class="card" id="conflict" style="background:#ffd6d6">{{ conflict }}</p>{% endif %}
+{% if from_rev %}<p class="muted">Restoring the text of revision {{ from_rev }}. Saving creates a new revision.</p>{% endif %}
+<form method="post" action="/f/{{ forum.name }}/wiki/{{ pg.slug }}/edit" id="wiki-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="base_rev" value="{{ pg.rev }}">
+<label>Text <textarea name="body" id="wiki-text" style="height:240px;width:640px">{{ body }}</textarea></label><label>Edit summary <input name="comment" id="wiki-comment" size="60"></label>
+<button type="submit" id="wiki-save">Save page</button></form>{% endblock %}

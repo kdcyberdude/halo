@@ -1,0 +1,9 @@
+{% extends "layout.html" %}{% block title %}New credit memo for #{{ o.id }}{% endblock %}
+{% block content %}<h1>New credit memo for order #{{ o.id }}</h1><p><a href="/admin/orders/{{ o.id }}">« Back to order</a> · {{ o.customer }} (group {{ o.grp }}) · placed {{ o.created }}</p>
+<form method="post" action="/admin/orders/{{ o.id }}/creditmemo" id="memo-form"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="memo_key" value="{{ memo_key }}">
+<table><tr><th>SKU</th><th>Product</th><th>Price</th><th>Ordered</th><th>Refunded</th><th>Qty to refund</th></tr>
+{% for x in lines %}<tr><td>{{ x.sku }}</td><td>{{ x.name }}</td><td>${{ '%.2f'|format(x.price) }}</td><td>{{ x.qty }}</td><td>{{ x.refunded }}</td>
+<td><input name="qty_{{ x.product_id }}" type="number" min="0" max="{{ x.qty - x.refunded }}" value="0" aria-label="Qty to refund of {{ x.sku }}"></td></tr>{% endfor %}</table>
+<label><input type="checkbox" name="refund_shipping" value="1" id="refund-shipping"> Refund shipping (${{ '%.2f'|format(o.shipping) }})</label>
+<label>Adjustment fee <input name="adjustment" value="0.00" id="adjustment"></label>
+<button type="submit">Refund Offline</button></form>{% endblock %}

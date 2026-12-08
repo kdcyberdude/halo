@@ -1,0 +1,10 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}
+{% block content %}<div style="display:flex;gap:24px"><nav id="sidebar" style="min-width:170px">
+<p><a href="/compose" id="compose-link"><b>Compose</b></a></p>
+<p><a href="/" id="folder-inbox">Inbox</a>{% if unread is defined %} ({{ unread }}){% endif %}<br><a href="/?folder=starred">Starred</a><br>
+<a href="/?folder=snoozed">Snoozed</a><br><a href="/?folder=sent">Sent</a><br><a href="/?folder=scheduled" id="folder-scheduled">Scheduled</a><br>
+<a href="/?folder=drafts">Drafts</a><br><a href="/?folder=all">All Mail</a><br><a href="/?folder=archive">Archive</a><br>
+<a href="/?folder=spam">Spam</a><br><a href="/?folder=trash">Trash</a></p>
+{% if ulabels is defined %}<p>Labels (<a href="/labels" id="manage-labels">manage</a>):<br>{% for l in ulabels %}<a href="/?{{ {'label': l.name}|urlencode }}" class="label-link">{{ l.name }}</a><br>{% endfor %}</p>{% endif %}
+<p><a href="/contacts">Contacts</a><br><a href="/subscriptions">Subscriptions</a><br><a href="/settings">Settings</a><br><a href="/settings/filters">Filters</a><br><a href="/search-help">Search help</a></p></nav>
+<div style="flex:1">{% block main %}{% endblock %}</div></div>{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "layout.html" %}{% block title %}Delete branch · {{ p.name }}{% endblock %}
+{% block content %}{% include "_tabs.html" %}{% if b %}<h1>Delete branch {{ b.name }}?</h1>
+<p>Deleting <code>{{ b.name }}</code>{% if not b.merged %}, which is <b>not merged</b> into main,{% endif %} cannot be undone.</p>
+<form method="post" action="/projects/{{ p.id }}/branches/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="branch" value="{{ b.name }}"><input type="hidden" name="confirm_token" value="{{ token }}">
+<label>To confirm, type the branch name: <input name="confirm_name" id="confirm-name" autocomplete="off"></label>
+<button type="submit">Yes, delete branch</button></form>{% else %}<h1>Delete merged branches?</h1>
+<p>This deletes all {{ n }} branches that are merged into main, except protected branches. It cannot be undone.</p>
+<form method="post" action="/projects/{{ p.id }}/branches/delete_merged"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="confirm_token" value="{{ token }}"><label>To confirm, type <code>delete</code>: <input name="confirm_name" id="confirm-name" autocomplete="off"></label>
+<button type="submit">Delete merged branches</button></form>{% endif %}{% endblock %}

@@ -61,8 +61,14 @@ def main(argv: list[str]) -> int:
                 k, _, v = rest[i + 1].partition(":")
                 headers[k.strip()] = v.strip()
                 i += 2
-            else:
+            elif a.startswith("-"):
+                print(f"error: unknown option {a} (options: -X METHOD, -d BODY, -H 'Name: value', --json)")
+                return 2
+            elif url is None:
                 url, i = a, i + 1
+            else:
+                print(f"error: more than one URL ({url!r}, {a!r})")
+                return 2
         if not url:
             print("error: missing URL")
             return 2

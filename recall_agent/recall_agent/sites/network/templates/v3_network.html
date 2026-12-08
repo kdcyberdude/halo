@@ -1,0 +1,8 @@
+{% extends "layout.html" %}{% from "macros.html" import pagination %}{% block title %}My Network{% endblock %}
+{% block content %}<p class="muted" id="today">Today: {{ today3 }}</p><p><a href="/network/sent" id="sent-link">Sent invitations</a> · <a href="/me/views" id="views-link">Who viewed your profile</a> · <a href="/endorsements" id="endorsements-link">Endorsement requests</a> · <a href="/referrals" id="referrals-link">Referral requests</a></p>
+<h1>Invitations ({{ invites|length }})</h1>
+{% for r in invites %}<div class="card invitation"><a href="/people/{{ r.from_id }}">{{ r.name }}</a> <span class="muted">{{ r.headline }}</span>{% if r.note %}<br>“{{ r.note }}”{% endif %}<br>
+<form class="inline" method="post" action="/network/invitations/{{ r.id }}/ignore"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit">Ignore</button></form>
+<form class="inline" method="post" action="/network/invitations/{{ r.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" aria-label="Accept invitation from {{ r.name }}">Accept</button></form></div>
+{% else %}<p>No pending invitations.</p>{% endfor %}
+<h2>Connections ({{ pager.total }})</h2><ul id="connections">{% for p in rows %}<li><a href="/people/{{ p.id }}">{{ p.name }}</a> <span class="muted">{{ p.headline }}</span>{% if since.get(p.id) %} · connected on {{ since[p.id] }}{% endif %}</li>{% endfor %}</ul>{{ pagination(pager) }}{% endblock %}

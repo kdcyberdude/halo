@@ -1,0 +1,3 @@
+{% extends "layout.html" %}{% block title %}{{ b.code }}{% endblock %}
+{% block content %}<h1>Manifest {{ b.code }} ({{ b.carrier }})</h1><p>One line per package; packages are referenced by the customer's email and the order date.</p>
+<table id="manifest-lines"><tr><th>Shipped on</th><th>Tracking number</th><th>Customer email</th><th>Order date</th></tr>{% for x in rows %}<tr><td>{{ x.shipped_on }}</td><td>{{ x.tracking }}</td><td>{{ x.email }}</td><td>{{ x.order_date }}</td></tr>{% endfor %}</table>{% endblock %}

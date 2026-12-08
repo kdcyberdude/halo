@@ -1,0 +1,2 @@
+{% extends "layout.html" %}{% block title %}Supplier price lists{% endblock %}
+{% block content %}<h1>Supplier price lists</h1><table><tr><th>List</th><th>Supplier</th><th>Received</th></tr>{% for b in rows %}<tr><td><a href="/admin/price-lists/{{ b.id }}">{{ b.code }}</a></td><td>{{ b.supplier }}</td><td>{{ b.received }}</td></tr>{% endfor %}</table>{% endblock %}

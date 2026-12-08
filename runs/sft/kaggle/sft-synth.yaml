@@ -1,0 +1,43 @@
+# Synthetic expert traces (recall_agent/recall_agent/sft) -> Inkling-2-Mini LoRA SFT on one RTX PRO 6000 (96 GB).
+# Recipe: the project's sft-v2 run (LoRA r32 alpha 64 on the text tower's attention, lr 1e-4 cosine, accumulation 8,
+# 2 epochs) and Halo's examples/sft/inkling2/inkling2-mini-1gpu-lora.yaml; max_length raised to 18432 because every
+# trace is at most 18,000 tokens (dataset builder check), which fits with sft_train.py's memory patch.
+# Paths are Kaggle's (attached datasets under /kaggle/input, outputs under /kaggle/working); run_kaggle.sh rewrites them.
+model_name_or_path: /kaggle/input/inkling-2-mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+dataset:
+- /kaggle/input/recall-sft-synth/train.jsonl
+conversation_field: messages
+tools_field: tools
+reasoning_effort_field: reasoning_effort   # "none": the template's "Thinking effort level: 0" line, as the rollouts were served
+assistant_message_template: "<|message_model|>"
+dataset_num_proc: 4
+
+packing: true
+max_length: 18432
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 4
+num_train_epochs: 2
+
+output_dir: /kaggle/working/sft-synth
+save_strategy: epoch
+save_only_model: true
+eval_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 0
+seed: 42
