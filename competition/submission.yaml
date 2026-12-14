@@ -111,7 +111,7 @@ finetune:
   generated_with: ["Local: thinkingmachines/Inkling-2-Mini"]
   eval_command: "bash runs/submission/eval.sh --model mini --seeds 41001"
   eval_data: "runs/submission/transfer-31.txt"
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/kdcyberdude/status/2132377960565166498"  # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------

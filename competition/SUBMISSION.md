@@ -13,6 +13,7 @@
 - **Evaluation suite & traces:** https://huggingface.co/datasets/kdcyberdude/dejaweb-recallbench-eval
 - **Coding-agent trajectories:** https://huggingface.co/datasets/kdcyberdude/dejaweb-trajectories
 - **Browser Recall repository:** https://github.com/kdcyberdude/browser-recall
+- **X launch thread:** https://x.com/kdcyberdude/status/2132377960565166498
 
 ## What changed and why
 
