@@ -1,0 +1,300 @@
+{
+  "summary": {
+    "math": {
+      "ok": 10,
+      "n": 10,
+      "pct": 100.0
+    },
+    "knowledge": {
+      "ok": 10,
+      "n": 10,
+      "pct": 100.0
+    },
+    "instruction_following": {
+      "ok": 10,
+      "n": 10,
+      "pct": 100.0
+    },
+    "tool_use": {
+      "ok": 10,
+      "n": 10,
+      "pct": 100.0
+    },
+    "overall": {
+      "ok": 40,
+      "n": 40,
+      "pct": 100.0,
+      "wall_s": 112.9
+    }
+  },
+  "details": {
+    "math": [
+      {
+        "id": "m01",
+        "ok": true,
+        "got": "40",
+        "want": "40"
+      },
+      {
+        "id": "m02",
+        "ok": true,
+        "got": "72",
+        "want": "72"
+      },
+      {
+        "id": "m03",
+        "ok": true,
+        "got": "66",
+        "want": "66"
+      },
+      {
+        "id": "m04",
+        "ok": true,
+        "got": "160",
+        "want": "160"
+      },
+      {
+        "id": "m05",
+        "ok": true,
+        "got": "20",
+        "want": "20"
+      },
+      {
+        "id": "m06",
+        "ok": true,
+        "got": "0",
+        "want": "0"
+      },
+      {
+        "id": "m07",
+        "ok": true,
+        "got": "4",
+        "want": "4"
+      },
+      {
+        "id": "m08",
+        "ok": true,
+        "got": "48",
+        "want": "48"
+      },
+      {
+        "id": "m09",
+        "ok": true,
+        "got": "220",
+        "want": "220"
+      },
+      {
+        "id": "m10",
+        "ok": true,
+        "got": "56",
+        "want": "56"
+      }
+    ],
+    "knowledge": [
+      {
+        "id": "k01",
+        "ok": true,
+        "got": "W",
+        "want": "W"
+      },
+      {
+        "id": "k02",
+        "ok": true,
+        "got": "Jupiter",
+        "want": "Jupiter"
+      },
+      {
+        "id": "k03",
+        "ok": true,
+        "got": "429",
+        "want": "429"
+      },
+      {
+        "id": "k04",
+        "ok": true,
+        "got": "Gabriel Garc\u00eda M\u00e1rquez",
+        "want": "Gabriel Garcia Marquez"
+      },
+      {
+        "id": "k05",
+        "ok": true,
+        "got": "O(log n)",
+        "want": "O(log n)"
+      },
+      {
+        "id": "k06",
+        "ok": true,
+        "got": "Pancreas",
+        "want": "Pancreas"
+      },
+      {
+        "id": "k07",
+        "ok": true,
+        "got": "Canberra",
+        "want": "Canberra"
+      },
+      {
+        "id": "k08",
+        "ok": true,
+        "got": "Isolation",
+        "want": "Isolation"
+      },
+      {
+        "id": "k09",
+        "ok": true,
+        "got": "ohm",
+        "want": "Ohm"
+      },
+      {
+        "id": "k10",
+        "ok": true,
+        "got": "1989",
+        "want": "1989"
+      }
+    ],
+    "instruction_following": [
+      {
+        "id": "i01",
+        "ok": true,
+        "got": "APPLE,BANANA,ORANGE"
+      },
+      {
+        "id": "i02",
+        "ok": true,
+        "got": "Rain falls fast; dark clouds drip."
+      },
+      {
+        "id": "i03",
+        "ok": true,
+        "got": "{\"city\":\"unknown\",\"population_millions\":0}"
+      },
+      {
+        "id": "i04",
+        "ok": true,
+        "got": "- Python\n- JavaScript\n- Rust\n- Go"
+      },
+      {
+        "id": "i05",
+        "ok": true,
+        "got": "ALPHA-2026-OK"
+      },
+      {
+        "id": "i06",
+        "ok": true,
+        "got": "Snow covers quiet fields\nCold winds whisper softly"
+      },
+      {
+        "id": "i07",
+        "ok": true,
+        "got": "1. Argentina\n2. Brazil\n3. Canada\n4. Denmark\n5. Egypt"
+      },
+      {
+        "id": "i08",
+        "ok": true,
+        "got": "Plants use sunlight, water, and carbon dioxide to make glucose and oxygen, storing light energy."
+      },
+      {
+        "id": "i09",
+        "ok": true,
+        "got": "item,qty\napples,3\noranges,5"
+      },
+      {
+        "id": "i10",
+        "ok": true,
+        "got": "YES"
+      }
+    ],
+    "tool_use": [
+      {
+        "id": "t01",
+        "ok": true,
+        "fn": "get_weather",
+        "args": {
+          "city": "Tokyo",
+          "unit": "celsius"
+        }
+      },
+      {
+        "id": "t02",
+        "ok": true,
+        "fn": "search_orders",
+        "args": {
+          "email": "alice@example.com",
+          "limit": 5,
+          "status": "refunded"
+        }
+      },
+      {
+        "id": "t03",
+        "ok": true,
+        "fn": "create_ticket",
+        "args": {
+          "priority": "high",
+          "title": "Database connection timeout"
+        }
+      },
+      {
+        "id": "t04",
+        "ok": true,
+        "fn": "get_weather",
+        "args": {
+          "city": "Paris",
+          "unit": "fahrenheit"
+        }
+      },
+      {
+        "id": "t05",
+        "ok": true,
+        "fn": "search_orders",
+        "args": {
+          "limit": 10,
+          "status": "pending"
+        }
+      },
+      {
+        "id": "t06",
+        "ok": true,
+        "fn": "create_ticket",
+        "args": {
+          "priority": "low",
+          "title": "Typo on FAQ page"
+        }
+      },
+      {
+        "id": "t07",
+        "ok": true,
+        "fn": "search_orders",
+        "args": {
+          "email": "bob@corp.io",
+          "limit": 10,
+          "status": "shipped"
+        }
+      },
+      {
+        "id": "t08",
+        "ok": true,
+        "fn": "get_weather",
+        "args": {
+          "city": "Mumbai",
+          "unit": "celsius"
+        }
+      },
+      {
+        "id": "t09",
+        "ok": true,
+        "fn": "create_ticket",
+        "args": {
+          "priority": "medium",
+          "title": "Slow checkout page"
+        }
+      },
+      {
+        "id": "t10",
+        "ok": true,
+        "tool_calls": 0,
+        "got": "81"
+      }
+    ]
+  },
+  "container": "transfer31-vfour-step56-g1"
+}

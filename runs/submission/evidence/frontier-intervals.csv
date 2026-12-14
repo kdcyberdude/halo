@@ -1,0 +1,34 @@
+comparator,metric,epoch2_minus_model,low,high
+Inkling Base,solved,16.1290,-8.3333,35.7143
+MiniMaxAI/MiniMax-M3,solved,-3.2258,-39.2857,33.3333
+Qwen/Qwen3.8-27B,solved,-29.0323,-58.8235,0.0000
+claude-haiku-5-5,solved,-16.1290,-42.2222,15.0000
+deepseek-ai/DeepSeek-V4.1-Flash-1017,solved,-35.4839,-51.2195,-12.5000
+gpt-6-luna,solved,45.1613,25.0000,71.4286
+gpt-6.1-terra,solved,19.3548,-8.8302,50.0000
+gpt-6.2-astra,solved,-54.8387,-75.0000,-28.5714
+gpt-6.2-sol,solved,-45.1613,-62.5000,-24.2424
+qwen4,solved,-19.3548,-40.0000,4.1712
+zai-org/GLM-5.3-Flash,solved,-25.8065,-43.7500,-3.4483
+Inkling Base,seconds,-58.5634,-111.4656,-21.2841
+MiniMaxAI/MiniMax-M3,seconds,-172.9121,-223.8845,-136.5882
+Qwen/Qwen3.8-27B,seconds,30.9752,3.1887,57.1785
+claude-haiku-5-5,seconds,2.6054,-66.0473,46.5153
+deepseek-ai/DeepSeek-V4.1-Flash-1017,seconds,-80.3699,-132.7077,-29.8437
+gpt-6-luna,seconds,24.6833,-13.7850,62.7652
+gpt-6.1-terra,seconds,47.5430,8.3174,97.5566
+gpt-6.2-astra,seconds,88.6405,46.1786,137.8033
+gpt-6.2-sol,seconds,90.0705,50.5704,137.9123
+qwen4,seconds,46.1617,4.4194,88.5439
+zai-org/GLM-5.3-Flash,seconds,-217.0186,-357.4801,-117.1281
+Inkling Base,tools,-19.7419,-45.6365,0.0626
+MiniMaxAI/MiniMax-M3,tools,-49.0000,-74.0000,-33.4230
+Qwen/Qwen3.8-27B,tools,7.6774,2.0454,14.3889
+claude-haiku-5-5,tools,12.7742,-0.8125,22.3336
+deepseek-ai/DeepSeek-V4.1-Flash-1017,tools,14.7742,7.6250,21.7742
+gpt-6-luna,tools,4.3226,-3.2857,10.2728
+gpt-6.1-terra,tools,9.2903,0.1154,18.6061
+gpt-6.2-astra,tools,36.2258,27.6562,42.2250
+gpt-6.2-sol,tools,30.9355,23.0000,37.1667
+qwen4,tools,14.0968,7.6923,20.0000
+zai-org/GLM-5.3-Flash,tools,-11.4194,-28.8261,-1.7917

@@ -13,6 +13,7 @@ import time
 import uvicorn
 
 from .base import write_db
+from .mail.routing import add_notices
 
 SITES = ("shop", "forge", "forum", "network")
 _TMP = tempfile.mkdtemp(prefix="recall_sites_")
@@ -47,9 +48,11 @@ def _seeded(site: str, seed: int, version: int = 0) -> tuple[dict, str]:
             data, schema = mod.extend_v2(seed, data), schema + mod.SCHEMA_V2
         if version >= 3 and hasattr(mod, "extend_v3"):  # v3 (hard pool): v2 data plus the site's optional v3 rows
             data, schema = mod.extend_v3(seed, data), schema + getattr(mod, "SCHEMA_V3", "")
-        if version >= 4:  # hard set: v3 data plus the site's hard rows and tables (sites/<site>/hard.py)
+        if version == 4:  # hard set: v3 data plus the site's hard rows and tables (sites/<site>/hard.py)
             hmod = importlib.import_module(f"recall_agent.sites.{site}.hard")
             data, schema = hmod.extend(seed, data), schema + hmod.SCHEMA
+        if version == 5 and site == "mail":
+            add_notices(seed, data)
         path =f"{_TMP}/{site}_{seed}{f'_v{version}' if version else ''}_template.sqlite"
         write_db(path, schema, data)
         _seed_cache[key] = (data, path)

@@ -12,6 +12,7 @@ from .templates import TEMPLATES, Task
 class GradeResult:
     success: bool
     detail: str
+    components: dict[str, bool] | None = None
 
 
 def norm(s) -> str:

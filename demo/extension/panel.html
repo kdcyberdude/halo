@@ -1,37 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Recall Agent</title>
-<link rel="stylesheet" href="panel.css"></head>
-<body>
-<header>
-  <span id="dot" class="dot off" title="bridge offline"></span><strong>Recall Agent</strong>
-  <button id="rec-toggle" class="rec" type="button">● rec</button>
-  <span id="saved" class="saved-total" title="Time saved by replays">⏱ 0 s saved</span>
-  <span id="memory" class="muted"></span>
-  <details class="settings"><summary title="Settings">⚙</summary>
-    <label>Bridge <input id="bridge-url" spellcheck="false"></label>
-    <label>Record sites
-      <select id="mode"><option value="deny">all sites except the deny list</option><option value="allow">only the allow list</option></select></label>
-    <label>Allow list (host patterns, one per line, e.g. github.com or *.example.org)
-      <textarea id="allow" rows="3" spellcheck="false"></textarea></label>
-    <label>Deny list (always wins; banking, payments, health and sign-in sites by default)
-      <textarea id="deny" rows="5" spellcheck="false"></textarea></label>
-    <button id="save-settings" type="button">Save</button>
-    <button id="export" type="button">Export cards (JSON)</button>
-    <button id="forget" type="button">Forget remembered requests</button>
-    <div id="usage" class="small"></div>
-  </details>
-</header>
-<div id="log" aria-live="polite"></div>
-<footer>
-  <button id="mic" class="mic" title="Speak a task" aria-label="Speak a task">
-    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
-  </button>
-  <div class="row">
-    <textarea id="text" rows="2" placeholder="Or type a task, e.g. Add the comment “Expedite shipping” to order #12"></textarea>
-    <button id="send">Go</button><button id="stop" hidden>Stop</button>
-  </div>
-</footer>
-<script src="recall_js.js"></script>
-<script src="page_fns.js"></script>
-<script src="panel.js"></script>
-</body></html>
+<html lang="en"><head><meta charset="utf-8"><title>Browser Recall</title>
+<style>html,body{margin:0;background:transparent}@media (prefers-color-scheme:dark){body{background:#161618}}</style></head>
+<!-- Fallback only: on pages content scripts cannot run on (chrome://, brave://, the Web Store) the toolbar button and
+     shortcut open this side panel, which shows the same overlay UI (ui.js) and acts on the last web tab. -->
+<body><script src="ui.js"></script></body></html>

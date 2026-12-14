@@ -269,7 +269,7 @@ class DemoEnv(ToolEnv):
             ok = await self.conn.confirm(risk + "?", "This looks like a purchase, payment, deletion or message. "
                                          "The agent will not do it without your OK.")
             if not ok:
-                out = "blocked: the user declined this action. Do not retry it; call done and say it was not done."
+                out = "blocked: the user declined this action. Do not retry it; explain what was declined in your final response."
                 await self.conn.emit("blocked", id=i)
                 await self.conn.emit("tool_result", id=i, text=out, error=True, ms=round((time.monotonic() - t0) * 1000))
                 return out
@@ -280,7 +280,10 @@ class DemoEnv(ToolEnv):
             card = self.store.get(str(args.get("card_id"))) or {}
             if card.get("recorded"):
                 self.baselines.append(card["recorded"])
-            await self.conn.emit("recalled", id=i, card_id=card.get("id"), baseline=card.get("recorded"))
+            used = {k: card.get(k) for k in ("id", "origin", "method", "url_pattern", "body_type", "effect", "page", "success")}
+            used["params"] = [{k: p.get(k) for k in ("name", "source", "type", "required")} for p in card.get("params") or []]
+            used["csrf"] = bool(card.get("csrf"))
+            await self.conn.emit("recalled", id=i, card_id=card.get("id"), baseline=card.get("recorded"), card=used)
         return out
 
 

@@ -1,16 +1,22 @@
 {
   "manifest_version": 3,
-  "name": "Recall Agent",
-  "version": "0.2.0",
-  "description": "Voice web agent: does a task once in the page, remembers the backend request, replays it next time.",
+  "name": "Browser Recall",
+  "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
+  "version": "0.3.0",
+  "description": "Type or speak a task in your browser. Inspect each step and reuse requests with Browser Recall.",
   "minimum_chrome_version": "116",
-  "permissions": ["sidePanel", "scripting", "tabs", "storage", "webRequest", "cookies"],
+  "permissions": ["sidePanel", "scripting", "tabs", "storage", "webRequest", "cookies", "offscreen"],
   "host_permissions": ["<all_urls>"],
   "background": {"service_worker": "background.js"},
   "side_panel": {"default_path": "panel.html"},
-  "action": {"default_title": "Open Recall Agent"},
+  "options_page": "options.html",
+  "action": {"default_title": "Open Browser Recall"},
+  "commands": {
+    "toggle-overlay": {"suggested_key": {"default": "Alt+Space", "mac": "Alt+Space"}, "description": "Open or close Browser Recall"},
+    "voice": {"suggested_key": {"default": "Alt+Shift+Space", "mac": "Alt+Shift+Space"}, "description": "Speak a task to Browser Recall"}
+  },
   "content_scripts": [
     {"matches": ["http://*/*", "https://*/*"], "js": ["hook.js"], "run_at": "document_start", "world": "MAIN"},
-    {"matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_start"}
+    {"matches": ["http://*/*", "https://*/*"], "js": ["content.js", "ui.js"], "run_at": "document_start"}
   ]
 }

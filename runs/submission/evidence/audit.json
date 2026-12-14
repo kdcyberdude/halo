@@ -1,0 +1,37 @@
+{
+  "checkpoint": 56,
+  "epoch": 2,
+  "adapter_sha256": "ebf6f8c3e2f2ed9a2553db96d1ba68c1f9071624a738b0836f75243da891634e",
+  "original_config_sha256": "04aa6306c8a1b7b96d449f9a57847bda9e212e3d6f4618a48b901d8ea684ea19",
+  "folded_tensors": 120,
+  "adapter_parameters": 15433728,
+  "training_workflows": 56,
+  "episode_status": {
+    "win": 179,
+    "loss": 94,
+    "repair_win": 11
+  },
+  "training_worlds": [
+    7400
+  ],
+  "transfer_sha256": "a406864c705e9c9aceb7fc4e7aa92ccedce9ee3b92c990bccbdc2ce1af6b4e84",
+  "transfer_workflows": 12,
+  "transfer_worlds": [
+    7441,
+    7442,
+    7443,
+    7444,
+    7445
+  ],
+  "transfer_cases": 31,
+  "prompt_pairs": 8804,
+  "normalized_exact_prompt_matches": 0,
+  "highest_word_5gram_jaccard": [
+    0.047619047619047616,
+    "forum.v3.flair_backlog.03.r0",
+    "forum.v3.regular_flair:7445:0"
+  ],
+  "decoded_rows": 1010,
+  "exact_transfer_tasks_in_rows": 0,
+  "common_secret_pattern_hits": 0
+}

@@ -1,0 +1,53 @@
+{
+  "checkpoint": 56,
+  "orders": [
+    {
+      "task": "Add the comment \"Expedite shipping\" to order #7303.",
+      "answer": "The comment \"Expedite shipping\" has been added to order #7303 (it now appears in the Comments history on the order page).",
+      "error": null,
+      "stats": {
+        "tool_calls": 5,
+        "browser_actions": 4,
+        "replays": 0,
+        "replay_failures": 0,
+        "wall_s": 3.19,
+        "model_s": 2.06,
+        "tokens": 14513
+      },
+      "by_name": {
+        "recall_lookup": 1,
+        "browser_snapshot": 1,
+        "browser_open": 1,
+        "browser_type": 1,
+        "browser_click": 1
+      },
+      "n_cards_preloaded": 0,
+      "cards_added": 1,
+      "n_browsing_cards": 0,
+      "matched_rows": 1
+    },
+    {
+      "task": "Add the comment \"Gift wrap\" to order #7307.",
+      "answer": "The comment \"Gift wrap\" has been added to order #7307 (API returned `{\"ok\": true, \"message\": \"Comment added\"}`).",
+      "error": null,
+      "stats": {
+        "tool_calls": 3,
+        "browser_actions": 1,
+        "replays": 1,
+        "replay_failures": 0,
+        "wall_s": 1.72,
+        "model_s": 1.46,
+        "tokens": 7623
+      },
+      "by_name": {
+        "recall_lookup": 1,
+        "browser_snapshot": 1,
+        "recall_replay": 1
+      },
+      "n_cards_preloaded": 1,
+      "cards_added": 0,
+      "n_browsing_cards": 1,
+      "matched_rows": 1
+    }
+  ]
+}

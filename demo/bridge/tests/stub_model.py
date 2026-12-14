@@ -30,9 +30,11 @@ class ScriptedClient:
         thought, name, args = self.steps.pop(0)(last, messages)
         tc = SimpleNamespace(id=f"call_{next(_ids)}", type="function",
                              function=SimpleNamespace(name=name, arguments=json.dumps(args)))
-        msg = SimpleNamespace(content=thought, tool_calls=[tc])
+        # The harness now finishes on a text response without a tool call.
+        msg = (SimpleNamespace(content=args["answer"], tool_calls=None) if name == "done"
+               else SimpleNamespace(content=thought, tool_calls=[tc]))
         n = sum(len(str(m.get("content") or "")) for m in messages) // 4
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg)],
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="tool_calls" if msg.tool_calls else "stop")],
                                usage=SimpleNamespace(prompt_tokens=n, completion_tokens=30))
 
 

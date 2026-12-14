@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Browser Recall settings</title>
+<link rel="stylesheet" href="options.css"></head>
+<body>
+<main>
+  <h1>Browser Recall</h1>
+  <p class="lead">Press <kbd id="key">⌥ Space</kbd> on any page, type or speak a task, press <kbd>↵</kbd>.
+    <a href="#" id="shortcuts">Change shortcuts</a></p>
+
+  <section>
+    <h2>Bridge</h2>
+    <div class="field"><span id="status" class="status">checking…</span>
+      <input id="bridge-url" spellcheck="false" aria-label="Bridge URL"></div>
+  </section>
+
+  <section>
+    <h2>Recording</h2>
+    <label class="toggle"><input type="checkbox" id="rec"> Record request patterns while I browse</label>
+    <label>Sites
+      <select id="mode"><option value="deny">All sites except the deny list</option><option value="allow">Only the allow list</option></select></label>
+    <label>Allow list <small>host patterns, one per line: github.com, *.example.org</small>
+      <textarea id="allow" rows="3" spellcheck="false"></textarea></label>
+    <label>Deny list <small>always wins; banking, payments, health and sign-in sites by default</small>
+      <textarea id="deny" rows="7" spellcheck="false"></textarea></label>
+    <div class="actions"><button id="save-settings" type="button">Save</button></div>
+  </section>
+
+  <section>
+    <h2>Memory</h2>
+    <p id="memory" class="muted"></p>
+    <p id="usage" class="muted"></p>
+    <div class="actions">
+      <button id="export" type="button">Export cards (JSON)</button>
+      <button id="forget" type="button" class="danger">Forget everything…</button>
+    </div>
+  </section>
+</main>
+<script src="options.js"></script>
+</body></html>

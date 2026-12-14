@@ -1,0 +1,339 @@
+diff --git a/daemon/recall-replay.js b/daemon/recall-replay.js
+index ca89f72..b349220 100644
+--- a/daemon/recall-replay.js
++++ b/daemon/recall-replay.js
+@@ -7,8 +7,9 @@
+  * evaluate(fnSource, arg) (see CdpPage).
+  */
+
++import { randomUUID } from 'node:crypto';
+ import { TOKEN_JS, FORM_JS, FETCH_JS, RENDER_JS, CSP } from './replay-page-js.js';
+-import { notices, patternRe, HIDDEN_ATTR } from '../knowledge/cards.js';
++import { notices, patternRe, HIDDEN_ATTR, headerName } from '../knowledge/cards.js';
+ import { htmlUnescape, quoteAll, urlencode, urlsplit, pyDumps, pyRepr, pyListRepr, pySorted } from '../knowledge/pyfmt.js';
+
+ export const MAX_RESP = 800;
+@@ -188,6 +189,46 @@ function coerce(v, typ, bodyType) {
+   } catch { return v; }
+ }
+
++// A precondition header's current value, read fresh in the page (its cookies): a response header of a GET, a field of
++// a GET's JSON, or an attribute of an element on a page.
++export const VALIDATOR_JS = `async ({url, from, sel, attr, key}) => {
++  const r = await fetch(url, {credentials: 'same-origin', cache: 'no-store'});
++  if (!r.ok) return {status: r.status, value: null};
++  if (from === 'etag' || from === 'last-modified') return {status: r.status, value: r.headers.get(from)};
++  const t = await r.text();
++  if (from === 'json') {
++    try { const v = JSON.parse(t)[key]; return {status: r.status, value: v === undefined || v === null ? null : String(v)}; }
++    catch (e) { return {status: r.status, value: null}; }
++  }
++  const el = new DOMParser().parseFromString(t, 'text/html').querySelector(sel);
++  return {status: r.status, value: el ? el.getAttribute(attr) : null};
++}`;
++
++/** The headers card.precond asks for: passed by the caller, else read fresh / generated. -> { headers } | { error } */
++async function precondHeaders(page, card, origin, pathVals, passed) {
++  const headers = {};
++  for (const x of card.precond || []) {
++    const h = headerName(x.header);
++    let v = passed[x.header];
++    const fmt = (s) => (x.fmt && !/^(W\/)?"/.test(s) ? x.fmt.replace('{}', s) : s);
++    if (v !== undefined) { headers[h] = fmt(v); continue; }
++    if (x.from === 'new') { headers[h] = randomUUID(); continue; }
++    if (x.from === 'literal') { headers[h] = x.example; continue; }
++    const ask = `pass params["${h}"] with the record's current value from a fresh read`;
++    if (!x.from) return { error: `this write needs header ${h} (the record's current version) and its source was not recorded; ${ask} (no request sent)` };
++    const path = x.path.replace(/\{([^}]+)\}/g, (m, n) => (n in pathVals ? quoteAll(String(pathVals[n])) : m));
++    if (path.includes('{')) return { error: `cannot read ${h} for this record (${x.path}); ${ask} (no request sent)` };
++    let r = null;
++    try { r = await page.evaluate(VALIDATOR_JS, { url: origin + path, from: x.from, sel: x.sel, attr: x.attr, key: x.key }); } catch { /* below */ }
++    if (!r || !r.value) {
++      const why = !r ? 'read failed' : r.status >= 400 ? `GET ${path} returned ${r.status}` : `no ${x.sel ?? x.key ?? x.from} on ${path}`;
++      return { error: `could not read the current ${h} value (${why}); ${ask} (no request sent)` };
++    }
++    headers[h] = fmt(r.value);
++  }
++  return { headers };
++}
++
+ async function token(page, card) {
+   try { return await page.evaluate(TOKEN_JS, [card.csrf.from, card.csrf.field]); } catch { return null; }
+ }
+@@ -209,7 +250,10 @@ async function _replay(page, card, params, origin, keepIds, maxRespGet) {
+   const byName = new Map(card.params.map((p) => [p.name, p]));
+   const bySlot = new Map(card.params.filter((p) => p.slot).map((p) => [p.slot, p]));
+   const vals = {}; const extra = [];
++  const pre = new Set((card.precond || []).map((x) => x.header)); const passed = {};
+   for (const [k, v] of Object.entries(params || {})) {
++    const hk = k.toLowerCase().replaceAll('_', '-');
++    if (pre.has(hk) && !byName.has(k) && v !== null && v !== undefined && v !== '') { passed[hk] = String(v); continue; }
+     const p = byName.get(k) ?? bySlot.get(k);
+     if (!p) {
+       if (isGet) { extra.push([k, v === null || v === undefined ? '' : String(v)]); continue; }
+@@ -261,6 +305,15 @@ async function _replay(page, card, params, origin, keepIds, maxRespGet) {
+     await page.goto(origin + '/');
+   }
+
++  let sentPre = null;
++  if (card.precond) {
++    const pathVals = Object.fromEntries(card.params.filter((p) => p.source === 'path').map((p) => [p.name, vals[p.name]]));
++    const got = await precondHeaders(page, card, origin, pathVals, passed);
++    if (got.error) return { status: null, ok: false, error: got.error };
++    Object.assign(headers, got.headers);
++    sentPre = got.headers;
++  }
++
+   const rest = card.params.filter((p) => p.source === 'form' && !(p.name in bodyFields)).map((p) => p.name);
+   if (rest.length && card.body_type === 'form' && !isGet) {
+     try {
+@@ -310,7 +363,7 @@ async function _replay(page, card, params, origin, keepIds, maxRespGet) {
+   const limit = isGet ? maxRespGet : MAX_RESP;
+   const head = notes.length ? 'notice: ' + notes.map(([t, e]) => (e && !t.toLowerCase().startsWith('error') ? 'error: ' + t : t)).join(' / ') + '\n' : '';
+   return {
+-    status: r.status, ok, url: r.url, csrf_refreshed: refreshed,
++    status: r.status, ok, url: r.url, csrf_refreshed: refreshed, ...(sentPre ? { precond: sentPre } : {}),
+     response: head + clip(text, limit, isGet, Math.max(0, (r.len ?? 0) - r.text.length)), error: null,
+   };
+ }
+diff --git a/daemon/recall-service.js b/daemon/recall-service.js
+index 87a3134..2d8317e 100644
+--- a/daemon/recall-service.js
++++ b/daemon/recall-service.js
+@@ -12,6 +12,9 @@
+  *       window at the current end of network_requests.
+  *   record({ note?, store? })  build cards from the window's evidence (since the last bind/record), write them to a
+  *       store, start a new window.
++ *   bind({ live: true }) makes the binding work like real use: every recall_lookup first records the page's traffic
++ *       so far into write_store, and write_store is read too, so a request the agent just made in the browser is a card
++ *       it can look up and replay in the same episode.
+  */
+
+ import { buildCards, renderCard, cardText, bm25Lookup } from '../knowledge/cards.js';
+@@ -64,19 +67,22 @@ export class RecallService {
+     return this.db.prepare(`SELECT id FROM target_sessions WHERE target_id = ? OR parent_target_id = ?`).all(targetId, targetId).map((r) => r.id);
+   }
+
+-  async bind(sess, { target_id = null, sites = null, stores = null, write_store = null, max_resp_get = null } = {}) {
++  async bind(sess, { target_id = null, sites = null, stores = null, write_store = null, max_resp_get = null, live = null } = {}) {
+     const b = this._b(sess);
++    if (live !== null) b.live = !!live;
+     if (max_resp_get) b.maxRespGet = max_resp_get;
+     if (sites) b.sites = sites;
+     if (stores) b.stores = stores;
+     if (write_store) b.writeStore = write_store;
++    if (b.live && !b.stores.includes(b.writeStore)) b.stores = [...b.stores, b.writeStore]; // own recordings last: they win
+     if (target_id) {
+       const s = await this.tsm.waitForPageSession(target_id, 5000);
+       if (!s) return { ok: false, error: `target ${target_id} is not attached (is the browser recorded by this daemon?)` };
+       b.targetId = target_id;
+     }
+     b.mark = this._maxRequestId();
+-    return { ok: true, target_id: b.targetId, stores: b.stores, write_store: b.writeStore, mark: b.mark };
++    return { ok: true, target_id: b.targetId, stores: b.stores, write_store: b.writeStore, mark: b.mark, live: !!b.live,
++      ...(b.live ? { live_version: "episode-v1" } : {}) };
+   }
+
+   async record(sess, { note = '', store = null } = {}) {
+@@ -170,7 +176,8 @@ export class RecallService {
+     const r = await replay(page, card, params || {}, origin, keep, b.maxRespGet);
+     if (!r.ok) this.stats.replay_failures += 1;
+     if (r.error) return `error: ${r.error}`;
+-    return `status: ${str(r.status)}  check_passed: ${r.ok === null ? 'unverified' : str(r.ok)}  final_url: ${r.url}  csrf_refreshed: ${str(r.csrf_refreshed)}\n`
++    const pre = r.precond ? Object.entries(r.precond).map(([h, v]) => `  ${h}: ${v}`).join('') : '';
++    return `status: ${str(r.status)}  check_passed: ${r.ok === null ? 'unverified' : str(r.ok)}  final_url: ${r.url}  csrf_refreshed: ${str(r.csrf_refreshed)}${pre}\n`
+       + `response: ${r.response}`;
+   }
+
+@@ -179,6 +186,9 @@ export class RecallService {
+     try {
+       if (name === 'recall_lookup') {
+         if (args.site === undefined) return "error: missing argument 'site'";
++        const b = this._b(sess);
++        // Index observed traffic before searching it. A query must not label the requests it retrieves.
++        if (b.live && b.targetId) await this.record(sess);
+         return this.lookup(sess, args);
+       }
+       if (name === 'recall_replay') {
+diff --git a/knowledge/card-source.js b/knowledge/card-source.js
+index 5cd8933..ea226c5 100644
+--- a/knowledge/card-source.js
++++ b/knowledge/card-source.js
+@@ -4,7 +4,7 @@
+  * Reads one recording window out of recall.db's raw evidence tables and turns it into the recorder input that
+  * cards.js buildCards expects: entries (API calls, form posts, query GETs), pages (HTML of document GETs, for CSRF
+  * sources, select options and slug links), pageUrls (their URLs) and landings (the notice shown on the page a form
+- * POST redirected to).
++ * POST redirected to), plus validators (the ETag / Last-Modified of GETs, a source for If-Match style headers).
+  */
+
+ import { urlsplit } from './pyfmt.js';
+@@ -28,7 +28,7 @@ export function readRecording(db, { targetSessionIds, afterRequestId = 0, upToRe
+     if (Object.keys(byNetloc).length) return byNetloc[netloc] ?? null;
+     return url.startsWith('http') ? netloc : null;
+   };
+-  if (!targetSessionIds.length) return { entries: [], pages: [], pageUrls: [], landings: new Map() };
++  if (!targetSessionIds.length) return { entries: [], pages: [], pageUrls: [], landings: new Map(), validators: [] };
+   const rows = db.prepare(`
+     SELECT nr.id, nr.target_session_id, nr.cdp_request_id, nr.url, nr.method, nr.resource_type,
+            nr.request_headers, nr.request_body,
+@@ -42,7 +42,7 @@ export function readRecording(db, { targetSessionIds, afterRequestId = 0, upToRe
+     ORDER BY nr.id
+   `).all(...targetSessionIds, afterRequestId, upToRequestId);
+
+-  const entries = [], pages = [], pageUrls = [], landings = new Map();
++  const entries = [], pages = [], pageUrls = [], landings = new Map(), validators = [];
+   const lastHop = new Map(); // `${target_session_id}:${cdp_request_id}` -> previous hop row (redirect chain)
+   for (const r of rows) {
+     const site = siteOf(r.url);
+@@ -60,6 +60,9 @@ export function readRecording(db, { targetSessionIds, afterRequestId = 0, upToRe
+       if (msg) landings.set(`${src.method} ${src.url}`, [err ? 'error' : 'ok', msg]);
+     }
+     if (kind === 'document' && method === 'GET') { pages.push(text); pageUrls.push(r.url); }
++    if (method === 'GET' && (respHeaders.etag || respHeaders['last-modified'])) {
++      validators.push({ url: r.url, etag: respHeaders.etag || '', last_modified: respHeaders['last-modified'] || '' });
++    }
+     const keep = kind === 'xhr' || kind === 'fetch' || (kind === 'document' && (method !== 'GET' || urlsplit(r.url).query));
+     if (!keep) continue;
+     const headers = lower(parseJson(r.request_headers));
+@@ -69,5 +72,5 @@ export function readRecording(db, { targetSessionIds, afterRequestId = 0, upToRe
+       resp: kind !== 'document' ? text.slice(0, 2000) : '', referer: headers.referer || '', requestId: r.id,
+     });
+   }
+-  return { entries, pages: pages.slice(-60), pageUrls: pageUrls.slice(-60), landings };
++  return { entries, pages: pages.slice(-60), pageUrls: pageUrls.slice(-60), landings, validators: validators.slice(-200) };
+ }
+diff --git a/knowledge/cards.js b/knowledge/cards.js
+index 4f6914a..19f6f54 100644
+--- a/knowledge/cards.js
++++ b/knowledge/cards.js
+@@ -17,6 +17,9 @@ import {
+ } from './pyfmt.js';
+
+ export const CSRF_RE = /csrf|xsrf|authenticity|form_key|^_token$/i;
++/** Request-specific headers a write needs fresh per call (optimistic concurrency, idempotency). */
++export const PRECOND_RE = /^(if-match|if-none-match|if-unmodified-since|(x-)?idempotency-key)$/i;
++const VERSION_NAME_RE = /version|etag|revision|^data-rev$|lock/i;
+ export const ID_RE = /^(\d+|(?=.*\d)[0-9a-f]{8,}|[0-9a-f-]{36})$/i;
+ export const MAX_CARD_CHARS = 1200;
+ const ID_NAME_RE = /(^|[_\-.])ids?$/i;
+@@ -257,6 +260,51 @@ function noticeTemplate(msg, params) {
+   return msg;
+ }
+
++/** `If-Match: "3"` / `W/"3"` -> ['3', '"{}"'] (core value, format; format null when the header is the bare value). */
++function validatorCore(v) {
++  const core = v.replace(/^W\//, '').replace(/^"(.*)"$/, '$1');
++  return [core, core && core !== v ? v.replace(core, '{}') : null];
++}
++
++/**
++ * Where a precondition header's recorded value came from (card.precond entry): a page attribute holding the record's
++ * version (data-version on the referring page first), the ETag / Last-Modified of a GET, a version field of a GET's
++ * JSON, a fresh key per call (Idempotency-Key), the literal `*`, or unknown (from: null). Paths are templated with
++ * the request's path params so replay can read the same record's current value.
++ */
++function precondSource(h, v, { pages, pageUrls, validators, gets, referer, tpl }) {
++  const out = { header: h, example: v };
++  if (/idempotency-key$/.test(h)) return { ...out, from: 'new' };
++  if (v.trim() === '*') return { ...out, from: 'literal' };
++  const [core, fmt] = validatorCore(v.trim());
++  if (!core) return { ...out, from: null };
++  for (const x of [...validators].reverse()) {
++    const hit = h === 'if-unmodified-since' ? x.last_modified === v : x.etag && validatorCore(x.etag)[0] === core;
++    if (hit) return { ...out, from: h === 'if-unmodified-since' ? 'last-modified' : 'etag', path: tpl(urlsplit(x.url).path) };
++  }
++  if (h === 'if-unmodified-since') return { ...out, from: null };
++  const order = pages.map((html, i) => [html, urlsplit(pageUrls[i] || '').path]).filter(([html]) => html).reverse();
++  order.sort((a, b) => (b[1] === referer) - (a[1] === referer)); // the referring page first, then the latest
++  for (const [html, path] of order) {
++    if (!path) continue;
++    for (const m of html.matchAll(/<([a-zA-Z][\w-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
++      const a = parseAttrs(m[2]);
++      const attr = Object.keys(a).find((k) => VERSION_NAME_RE.test(k) && a[k] !== null && validatorCore(a[k].trim())[0] === core);
++      if (!attr) continue;
++      const sel = (a.id && /^[A-Za-z][\w-]*$/.test(a.id) ? '#' + a.id : m[1].toLowerCase()) + `[${attr}]`;
++      return { ...out, from: 'page', path: tpl(path), sel, attr, ...(fmt ? { fmt } : {}) };
++    }
++  }
++  for (const g of [...gets].reverse()) {
++    let rj;
++    try { rj = JSON.parse(g.e.resp); } catch { continue; }
++    if (!rj || typeof rj !== 'object' || Array.isArray(rj)) continue;
++    const key = Object.keys(rj).find((k) => VERSION_NAME_RE.test(k) && ['string', 'number'].includes(typeof rj[k]) && String(rj[k]) === core);
++    if (key) return { ...out, from: 'json', path: tpl(g.u.path), key, ...(fmt ? { fmt } : {}) };
++  }
++  return { ...out, from: null };
++}
++
+ /**
+  * Turn recorded entries into endpoint cards (slot-less inference, as in real use; recorder.py build_cards with
+  * slot_hints=False).
+@@ -264,7 +312,7 @@ function noticeTemplate(msg, params) {
+  *           cookies: object, note?: string }} rec
+  * @returns {object[]}
+  */
+-export function buildCards({ entries, pages, pageUrls = [], landings, cookies = {}, note = '' }) {
++export function buildCards({ entries, pages, pageUrls = [], landings, cookies = {}, note = '', validators = [] }) {
+   const byVal = Object.create(null); // slot hints off (real use has no task slots)
+   const scans = pages.filter(Boolean).map(scanControls);
+   // a filter page echoing its own query (?milestone=v2.1 selecting v2.1) is not a prefilled value
+@@ -335,6 +383,14 @@ export function buildCards({ entries, pages, pageUrls = [], landings, cookies =
+       if (CSRF_RE.test(h) && csrf === null) csrf = { in: 'header', field: h, from: csrfSource(pages, h, v, cookies) };
+     }
+     const valsBy = Object.assign(Object.create(null), Object.fromEntries([...byPos.values()]), byVal);
++    const precond = [];
++    if (e.method !== 'GET' && e.method !== 'HEAD') { // on a GET these are the browser's own cache revalidation
++      const gets = parsed.filter((g) => g.e.method === 'GET' && g.e.resp);
++      const tpl = (p) => templ(p, valsBy, byPos);
++      for (const [h, v] of Object.entries(e.headers)) {
++        if (PRECOND_RE.test(h)) precond.push(precondSource(h, v, { pages, pageUrls, validators, gets, referer: urlsplit(e.referer || '').path, tpl }));
++      }
++    }
+     const success = { status: e.status };
+     if (e.location) {
+       success.redirect = templ(urlsplit(e.location).path, valsBy, byPos);
+@@ -364,7 +420,7 @@ export function buildCards({ entries, pages, pageUrls = [], landings, cookies =
+     }
+     cards.set(cid, { // like a Python dict, re-setting a key keeps its first position (latest value wins)
+       id: cid, site: e.site, method: e.method, url_pattern: pattern, origin: `${u.scheme}://${u.netloc}`,
+-      body_type: x.bodyType, params, csrf, effect, success, page: ref,
++      body_type: x.bodyType, params, csrf, effect, success, page: ref, ...(precond.length ? { precond } : {}),
+     });
+   }
+   for (const c of cards.values()) mark(c, values.get(c.id), prefilled, forms);
+@@ -421,6 +477,7 @@ export function renderCard(c) {
+   const lines = [`card ${c.id}: ${c.method} ${c.url_pattern}` + (c.body_type ? ` (${c.body_type} body)` : ''),
+     'params: ' + (ps.length ? ps.join('; ') : 'none')];
+   if (c.csrf) lines.push(`csrf: ${c.csrf.in} ${c.csrf.field} <- ${c.csrf.from} (auto-refreshed on replay)`);
++  for (const x of c.precond || []) lines.push(precondLine(x));
+   lines.push(`effect: ${c.effect}`);
+   lines.push('check: ' + pyDumps(c.success, { compact: true }));
+   const s = lines.join('\n');
+@@ -428,6 +485,26 @@ export function renderCard(c) {
+   return cps.length <= MAX_CARD_CHARS ? s : cps.slice(0, MAX_CARD_CHARS - 1).join('') + '…';
+ }
+
++/** If-Match -> "If-Match" (header names are recorded lowercase). */
++export function headerName(h) {
++  return h.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('-');
++}
++
++function precondLine(x) {
++  const h = headerName(x.header);
++  const what = x.header === 'if-unmodified-since' ? "the record's last-modified time" : "the record's current version";
++  const pass = `params["${h}"]`;
++  let src;
++  if (x.from === 'new') return `precondition: header ${h} = a new unique key per call (generated on replay)`;
++  if (x.from === 'literal') return `precondition: header ${h} = ${pyRepr(x.example)} (sent as recorded)`;
++  if (x.from === 'page') src = `page ${x.path} ${x.sel}`;
++  else if (x.from === 'etag') src = `ETag of GET ${x.path}`;
++  else if (x.from === 'last-modified') src = `Last-Modified of GET ${x.path}`;
++  else if (x.from === 'json') src = `"${x.key}" of GET ${x.path}`;
++  else return `precondition: header ${h} = ${what} (source not recorded: read it and pass ${pass}; e.g. ${pyRepr(x.example)})`;
++  return `precondition: header ${h} = ${what} <- ${src} (read fresh on replay unless you pass ${pass})`;
++}
++
+ export function tokens(s) {
+   return (s.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z0-9]+/g) || []).filter((t) => t.length > 1);
+ }

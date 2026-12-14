@@ -15,7 +15,7 @@ from .templates import TEMPLATES, Task, TaskTemplate
 # or verdict (tests/test_tasks_v2_grading.py pins a fingerprint of generation to it). eval and collect write it into
 # every row ("bench_rev"), collect's resume and build_grpo's groups key on it, so rollouts of a changed task never mix
 # with old ones. v0/v1 are frozen: "" (also what rows written before revisions existed read as).
-BENCH_REV = {0: "", 1: "", 2: "2026-12-05.2", 3: "v3.1", 4: "hard-dev"}  # 4: the hard set (tasks/hard.py)
+BENCH_REV = {0: "", 1: "", 2: "2026-12-05.2", 3: "v3.1", 4: "hard-dev", 5: "v5.1"}
 # A revision that changed only some templates: rows of an older revision stay valid for every other template (their
 # instances are byte-identical; checked per template before the bump). report.check_revs reads them as the new one.
 # v3.1 (Dec 6): network.v3.pb_dedupe_candidates no longer samples a same-stage, same-day tie (dates carry no time).
@@ -27,7 +27,9 @@ def bench_rev(version: int) -> str:
 
 
 def _sample(t: TaskTemplate, seed: int, key: str, fn=None, data_seed: int | None = None) -> dict:
-    return (fn or t.sample)(site_data(t.site, seed if data_seed is None else data_seed, t.version), Random(f"{t.id}:{seed}:{key}"))
+    # Pair the same primary work across v3 and v5 for a given world and instance.
+    sample_id = t.id.replace(".v5.", ".v3.") if t.version == 5 else t.id
+    return (fn or t.sample)(site_data(t.site, seed if data_seed is None else data_seed, t.version), Random(f"{sample_id}:{seed}:{key}"))
 
 
 # v2 warm siblings are sampled and recorded on another seed's site data (eval's library uses LIBRARY_SEED_OFFSET = 7919;
@@ -149,7 +151,7 @@ def generate_with_shortfalls(split: str, seed: int, n_per_template: int = 1,
                 except (IndexError, RuntimeError):  # this seed's data has no valid target for the template: skip it
                     continue                        # (deterministic; ~1% of seeds for a few v1 templates)
                 except Exception:  # v3 samplers in development: a crash skips that instance, never the whole split
-                    if t.version < 3:
+                    if t.version not in (3, 4):
                         raise
                     continue
                 if t.version < 2:

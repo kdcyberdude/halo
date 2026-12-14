@@ -1,5 +1,6 @@
-// Background: opens the side panel on the toolbar button, and records normal browsing (also while the panel is
-// closed) as redacted request entries per site origin, for the bridge to turn into endpoint cards.
+// Background: records normal browsing (whether or not the overlay is open) as redacted request entries per site
+// origin, for the bridge to turn into endpoint cards. The agent engine (bridge connection, tool executor, overlay hub)
+// is agent.js, loaded below.
 //
 // Storage (chrome.storage.local):
 //   settings          {paused, mode: 'deny'|'allow', allow: [host globs], deny: [host globs]}
@@ -7,12 +8,7 @@
 // Limits: 150 entries per origin (the newest 3 per endpoint shape), 300 origins, ~7 MB in all (least recently seen
 // origins go first).
 'use strict';
-importScripts('redact.js');
-
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.sidePanel.setPanelBehavior({openPanelOnActionClick: true}).catch(() => {});
-});
-chrome.sidePanel.setPanelBehavior({openPanelOnActionClick: true}).catch(() => {});
+importScripts('redact.js', 'recall_js.js', 'page_fns.js', 'agent.js');
 
 // Banking, payments, health, government/tax, identity providers and password managers are never recorded.
 const DEFAULT_DENY = [
@@ -33,7 +29,7 @@ async function getSettings() {
   if (!settings) {
     const stored = (await chrome.storage.local.get('settings')).settings;
     settings = {...DEFAULTS, ...(stored || {})};
-    if (!stored) await chrome.storage.local.set({settings});  // so the panel shows (and can edit) the default deny list
+    if (!stored) await chrome.storage.local.set({settings});  // so the options page shows (and can edit) the default deny list
   }
   return settings;
 }
@@ -160,7 +156,7 @@ async function enforceBudget() {
   if (drop.length) await chrome.storage.local.remove(drop);
 }
 
-// For the panel and tests: flush now (entries otherwise land within ~1 s).
+// For the options page and tests: flush now (entries otherwise land within ~1 s). Extension pages only.
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m && m.type === 'obs_flush' && !sender.tab) { (chain = chain.then(flush, flush)).then(() => reply({ok: true})); return true; }
+  if (m && m.type === 'obs_flush' && (sender.url || '').startsWith(chrome.runtime.getURL(''))) { (chain = chain.then(flush, flush)).then(() => reply({ok: true})); return true; }
 });

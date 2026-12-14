@@ -2691,6 +2691,16 @@ def _list_shape_ok(text: str, depth: list[int], spans: list[tuple], ignore: set)
 
 def set_answer_ok(g, answer, universe) -> bool:
     text = str(answer)
+    if "handoff" in g:
+        # A Mail handoff can mention other names. Only an explicit, unique final
+        # field separates the requested list from an optional explanation.
+        fields = re.split(r"(?im)^[ \t]*final usernames[ \t]*:", text.rstrip())
+        if len(fields) > 1:
+            if len(fields) != 2 or "\n" in fields[1] or "\r" in fields[1]:
+                return False
+            names = [name.strip().removeprefix("@").casefold() for name in fields[1].split(",")]
+            expected = [name.casefold() for name in g["answer"]]
+            return sorted(names) == sorted(expected)
     if _SET_NEG_RE.search(text):
         return False
     uni = {u.casefold() for u in universe}
@@ -2780,6 +2790,9 @@ def _key(k):
 
 
 def _eq(actual, exp) -> bool:
+    if isinstance(exp, dict) and "$counts" in exp:
+        a, b = exp["$counts"]
+        return re.fullmatch(rf"\s*{a}\s*/\s*{b}\s*", actual or "") is not None
     if isinstance(exp, dict) and "$any" in exp:
         return any(_eq(actual, e) for e in exp["$any"])
     if isinstance(exp, dict) and "$in" in exp:
@@ -2941,9 +2954,18 @@ def grade_v2(task, site_handles, agent_answer=None, finished=None) -> GradeResul
     else:  # nothing to do: done (any status, any wording) and no write anywhere (BOOKKEEPING_TABLES aside)
         success = finished and not entries
         tail = f"infeasible; finished={finished} answer={str(agent_answer)[:80]!r}"
+    components = None
+    if "handoff" in g:
+        handoff = g["handoff"] in bound
+        primary = ans if t.kind == "retrieve" else done - int(handoff) == total - 1
+        components = {"primary": primary, "handoff": handoff, "clean": not collateral}
+        success = all(components.values())
+        if t.kind == "retrieve":
+            done += int(ans)
+            total += 1
     partial = max(0.0, (done - len(collateral)) / total) if total else float(success)
     return GradeResult(bool(success), f"partial={partial:.2f} done={done}/{total} missing={missing[:8]} "
-                                      f"collateral={collateral[:8]} {tail}".strip())
+                                      f"collateral={collateral[:8]} {tail}".strip(), components)
 
 
 # Ideal warm plan per template: the fewest agent turns with the recorded cards, where turn 1 is recall_lookup, each later

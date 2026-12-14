@@ -34,6 +34,7 @@ from .harness.browser import BrowserPool
 from .harness.recall_client import LIVE_RECALL_VERSION
 from .harness.recorder import RecallStore, Recorder
 from .harness.tools import ToolEnv
+from .tasks import bench_rev
 
 METRICS = {"success_rate": "success", "fast_success_rate": "fast_success", "turns": "n_turns", "tool_calls": "n_tool_calls", "browser_actions": "n_browser_actions",
            "replays": "n_replays", "replay_failures": "n_replay_failures", "prompt_tokens": "prompt_tokens",
@@ -55,7 +56,8 @@ def harness_rev(harness: str = "python", screenshots: bool = False, provider: st
         from .harness import pi_agent
         config = {**harness_config.as_dict(), "finish": "assistant-reply-v1"}
         if live_recall:
-            config = {**config, "live_recall": LIVE_RECALL_VERSION, "task_setup": "single"}
+            config = {**config, "live_recall": LIVE_RECALL_VERSION, "task_setup": "single",
+                      "recall_prompt_note": pi_agent.RECALL_PROMPT_NOTE}
         blob = json.dumps(["pi", pi_agent.pi_settings_dict(screenshots, provider, browser or pi_agent.DEFAULT_BROWSER),
                            config], sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:12]
@@ -138,7 +140,7 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
     "python" these are a RecallStore and a list that receives the cards; with "browser_recall" (the daemon records
     the episode's page and serves the recall tools over MCP) the names of the card stores to read and of the store
     to write (row n_cards_recorded counts its cards)."""
-    from .tasks import bench_rev, grade, make_episode
+    from .tasks import grade, make_episode
 
     t0 = time.monotonic()
     live_recall = condition == "task" and bool(getattr(args, "live_recall", True))
@@ -197,7 +199,8 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
                   f"Task: {task.intent}\nYou have at most {mt} turns.")
         env = TimedToolEnv(s, recall if daemon else store, sites)
         if use_pi:  # neutral user message (research/mcp-tool-design.md §5); the limit is in model steps
-            prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start}.{others}\nTask: {task.intent}"
+            recall_note = f"\n{pi_agent.RECALL_PROMPT_NOTE}" if live_recall else ""
+            prompt = (f"Site: {task.site} ({h.base_url}). The browser is open at {start}.{others}\nTask: {task.intent}{recall_note}"
                       + ("" if no_limit else f"\nLimit: {mt} steps. A step is one reply from you; a reply may contain several tool calls."))
             keep = getattr(args, "pi_keep_dir", None)
             r = await asyncio.wait_for(
@@ -234,6 +237,8 @@ async def run_task(task, condition: str, pool: BrowserPool, client: AsyncOpenAI,
                 store.add(await rec.build_cards(note=task.intent))
         g = await _maybe(grade(task, hs, r["answer"], finished))
         row["success"], row["grade_detail"] = bool(g.success), g.detail
+        if task.version == 5:
+            row["components"] = g.components
         row["fast_success"] = row["success"] and row["n_turns"] <= row["par_turns"]
     except Exception as e:
         row["error"] = f"{type(e).__name__}: {e}"[:500]
@@ -295,11 +300,24 @@ def summarize(rows: list[dict]) -> dict:
             vals = [p[m] for p in per_seed if p[m] is not None]
             stats[m] = {"mean": round(statistics.fmean(vals), 4) if vals else None,
                         "std": round(statistics.stdev(vals), 4) if len(vals) > 1 else 0.0}
+        if res["bench_revs"] == [bench_rev(5)]:
+            # The challenge assigns different numbers of cases to each world.
+            # Every case gets one vote, while std still describes the per-seed rates.
+            wins = sum(bool(r["success"]) for items in by_seed.values() for r in items)
+            stats["success_rate"]["mean"] = round(wins / stats["n"], 4)
         res["by_condition"].setdefault(cond, {})[site] = stats
     task = res["by_condition"].get("task", {}).get("all")
     warm = res["by_condition"].get("warm", {}).get("all")
     if task:
         res["headline"] = {"condition": "task", "success_rate": task["success_rate"]}
+        if {"v5.0", bench_rev(5)}.intersection(res["bench_revs"]):
+            if len(res["bench_revs"]) > 1:
+                raise ValueError("Summarize v5 and earlier benchmark revisions separately")
+            res["headline"]["passed"] = {
+                key: sum(bool((r.get("components") or {}).get(key)) for r in rows)
+                for key in ("primary", "handoff", "clean")
+            }
+            res["headline"]["passed"]["joint"] = sum(bool(r["success"]) for r in rows)
     elif warm:  # Preserve the headline when summarizing archived rows.
         res["headline"] = {"condition": "warm", "success_rate": warm["success_rate"], "fast_success_rate": warm["fast_success_rate"]}
     if any(r.get("chain_id") for r in rows):  # two-step chores: per-step rows are under by_condition chain1 / chain2
@@ -310,6 +328,8 @@ def summarize(rows: list[dict]) -> dict:
 
 def print_summary(s: dict):
     print(f"models={s['models']} seeds={s['seeds']} episodes={s['n_episodes']}")
+    if "passed" in s.get("headline", {}):
+        print("passed", s["headline"]["passed"])
     cols = ["success_rate", "fast_success_rate", "turns", "tool_calls", "total_tokens", "wall_time_s"]
     print(f"{'condition':9} {'site':8} {'n':>4} " + " ".join(f"{c:>18}" for c in cols))
     for cond, sites in s["by_condition"].items():
@@ -347,16 +367,27 @@ async def run(args) -> dict:
         raise SystemExit("--mode chain runs RecallBench v2 templates only (--version 2)")
     tasks, shortfalls = generate_with_shortfalls(args.split, args.seed, args.n_per_template,
                                                  version=None if version < 0 else version)
-    if shortfalls:
-        print(f"warning: fewer than {args.n_per_template} distinct instances at seed {args.seed}: {shortfalls}", flush=True)
     if getattr(args, "templates", ""):
         keep = tuple(p for p in args.templates.split(",") if p)
-        tasks = [t for t in tasks if t.template_id.startswith(keep) or any(f".{p}" in t.template_id for p in keep)]
+        if version == 5:
+            keep = tuple(p.replace(".v3.", ".v5.") for p in keep)
+
+        def selected(tid):
+            return tid.startswith(keep) or any(f".{p}" in tid for p in keep)
+
+        tasks = [t for t in tasks if selected(t.template_id)]
+        if version == 5:
+            shortfalls = {tid: n for tid, n in shortfalls.items() if selected(tid)}
+    if version == 5 and (shortfalls or not tasks):
+        raise SystemExit(f"Incomplete v5 evaluation at seed {args.seed}: {shortfalls or 'no matching templates'}")
+    if shortfalls:
+        print(f"warning: fewer than {args.n_per_template} distinct instances at seed {args.seed}: {shortfalls}", flush=True)
     if chain_mode:
         tasks = chain.chain_tasks(tasks)  # step 2 of every chain is a feasible instance
     if args.limit:
         tasks = tasks[: args.limit]
-    out = Path(args.out or f"runs/eval_{args.model.replace('/', '_')}_{args.split}_s{args.seed}" + ("_chain" if chain_mode else ""))
+    suffix = "_chain" if chain_mode else "_v5" if version == 5 else ""
+    out = Path(args.out or f"runs/eval_{args.model.replace('/', '_')}_{args.split}_s{args.seed}" + suffix)
     out.mkdir(parents=True, exist_ok=True)
     kept = chain.complete_rows(out / "results.jsonl") if chain_mode and getattr(args, "resume", False) else []
     if kept:  # resume: keep the complete chains, rerun the rest (a half-done chain restarts at step 1)
@@ -449,14 +480,14 @@ def main(argv=None):
     p.add_argument("--mode", default="single", choices=["single", "chain"],
                    help="single: each task once; chain: historical two-step chores (v2)")
     p.add_argument("--resume", action="store_true", help="chain mode: keep the complete chains already in results.jsonl")
-    p.add_argument("--n-per-template", type=int, default=5, help="task instances per template (fresh items per seed)")
+    p.add_argument("--n-per-template", type=int, help="instances per template (default 1 for v5, otherwise 5)")
     p.add_argument("--limit", type=int, default=0, help="only the first N tasks")
     p.add_argument("--templates", default="", help="comma-separated template id prefixes or parts (e.g. chore,wca)")
     p.add_argument("--concurrency", type=int, default=8)
     p.add_argument("--out", help="output directory (default runs/eval_<model>_<split>_s<seed>)")
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--max-turns", type=int, default=0, help="0 = each task's own turn budget (task.budget_turns)")
-    p.add_argument("--version", type=int, default=None, help="RecallBench task version (default 3; chain mode: 2; -1 for all)")
+    p.add_argument("--version", type=int, default=None, help="RecallBench version (default 3; 5 for the 31 handoffs; chain mode: 2)")
     p.add_argument("--episode-timeout", type=float, default=600, help="seconds per episode before it is scored as failed")
     p.add_argument("--harness", default="pi", choices=["python", "pi"],
                    help="agent loop: python (harness/agent.py) or pi (harness/pi_agent.py: pi + our MCP tools)")
@@ -481,6 +512,8 @@ def main(argv=None):
                    choices=["off", "minimal", "low", "medium", "high", "xhigh", "max"],
                    help="pi harness: pi's thinking level (--provider openai-codex default: medium; otherwise not sent)")
     a = p.parse_args(argv)
+    if a.n_per_template is None:
+        a.n_per_template = 1 if a.version == 5 else 5
     if a.provider == "openai-codex":
         if a.harness != "pi":
             p.error("--provider openai-codex needs --harness pi")

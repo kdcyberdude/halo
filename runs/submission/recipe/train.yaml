@@ -1,0 +1,50 @@
+model_name_or_path: ./Inkling-2-Mini
+dataset_dir: ./dataset
+output_dir: ./training-output
+
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+disable_dropout: true
+
+policy_gradient_formulation: prob_weighted
+initial_min_log_prob: -3.0
+min_log_prob: -3.0
+kl_beta: 0.02
+head_chunk_size: 1024
+
+learning_rate: 2.0e-05
+lr_scheduler_type: constant
+warmup_steps: 0
+adam_beta1: 0.9
+adam_beta2: 0.999
+adam_eps: 1.0e-08
+weight_decay: 0.01
+max_grad_norm: 1.0
+
+groups_per_step: 2
+num_train_epochs: 3
+drop_last_step: false
+seed: 2042
+
+save_steps: 1000
+save_on_epoch_end: true
+save_latest_every_step: true
+
+gpus: [0, 1, 2, 3, 4, 5, 6]
+max_4090_tokens: 53000
+offload_embed_head_4090: true
+use_triton_nvfp4_moe: true
+use_zero_d2h_staging: true
+offload_layers_5090: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 18, 19, 20, 21, 22, 23]
+offload_layers_4090: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+mlp_chunk_5090: 8192
+mlp_chunk_4090: 4096
+mlp_no_recompute_max_tokens_5090: 48000
+mlp_no_recompute_max_tokens_4090: 42000
+res_chunk_tokens: 6144
+use_pinned_activation_arena: true
+gpu_keep_act_gb_5090: 0.0
+gpu_keep_act_gb_4090: 0.0
+save_on_cpu_pin_memory: false

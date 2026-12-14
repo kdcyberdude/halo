@@ -1,0 +1,13 @@
+{
+  "grpo_groups.json": "54fbec65c5c0a4696f029279754dd527d085f862f5f9c316bdd6e6c471931f8c",
+  "grpo_meta.json": "9d8f2cc942253a3e28c5d0eb8c666c078f15d9b28cb20746d570d1a7c0b4691a",
+  "halo-dataset/dataset_dict.json": "c172eebfc28c1400d6be4338ce7d00191507ffb4ae64c315f039585c894df5b7",
+  "halo-dataset/metadata.json": "8e5eee492f77e57617f635183fa6240caca0d42cafba6d7a7dd1145d240ca5b1",
+  "halo-dataset/train/data-00000-of-00002.arrow": "b2f452f30e722bd0606fe8b071bf1d9ed82ed5d39d0581637b8d3b5b229701a8",
+  "halo-dataset/train/data-00001-of-00002.arrow": "ff75a6b8eabe1eae1da3411598e86bd5e9f6dcfe07a9743204a4a057d9a586f5",
+  "halo-dataset/train/dataset_info.json": "682d5936cede89756d251d1f07e889b1d64468231daaa30b7fff969aa33b877c",
+  "halo-dataset/train/state.json": "289cff30267a711cce39e10c4b1840cbefb0f060eeb1f6e42d0d6a2900a675b3",
+  "provenance.jsonl": "5272b6449818baa9d1586415833927fe84458a0225defe39db984b562c0bc48e",
+  "summary.json": "ce9ee0ea641ccbb91030d35087b00b3032bae55d32c9f89cc4eb253ec5a4f2c0",
+  "task_stats.json": "574bc9789d5d90d724920d3447c1a830f156970bc949c06a6a8669ec8258102f"
+}

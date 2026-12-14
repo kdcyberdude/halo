@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "preprocessed": true,
+  "model_name": "thinkingmachines/Inkling-2-Mini",
+  "tokenizer_vocab_size": 200058,
+  "rendered_chat_template": null,
+  "eos_token_ids": [
+    200006
+  ],
+  "final_turn_closer_ids": null,
+  "max_length": 65536,
+  "packed": false,
+  "packing_strategy": null,
+  "train_on_completions_only": true,
+  "is_vlm": false,
+  "has_pixel_values": false,
+  "num_shards": 1,
+  "total_train_examples": 1010,
+  "total_test_examples": 0,
+  "created_at": "2026-12-10T01:29:14.919537+00:00",
+  "config": {
+    "train_on_completions_only": true
+  }
+}

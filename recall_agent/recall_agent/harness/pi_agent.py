@@ -152,6 +152,11 @@ BROWSER_TOOLS = {t["name"] for t in BROWSER_TOOL_DEFS}
 RECALL_CLI_NOTE = ("In bash, the `recall` command uses the browser's signed-in session: `recall lookup` and `recall replay` "
                    "do what recall_lookup and recall_replay do, `recall fetch URL` sends any request from the open tab "
                    "(`recall --help`).")
+RECALL_PROMPT_NOTE = (
+    "Browser-recall is active on this session and records the browser's HTTP traffic into reusable endpoint cards "
+    "(cookies and CSRF handled automatically): use `recall_lookup` / `recall_replay` (MCP) or "
+    "`recall lookup` / `recall replay` / `recall fetch URL` in bash (`recall --help`)."
+)
 # pi's built-in MCP names a server's tool mcp__<server>__<tool>; rows count tools under the server's own name
 _MCP_NAME = re.compile(r"^mcp__[A-Za-z0-9_]+?__(?=(?:browser_|recall_))")
 
