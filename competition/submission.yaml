@@ -122,7 +122,7 @@ finetune:
 partner:
   used: "Modal hosted early Halo SFT and browser calibration. Nebius Token Factory served DeepSeek teacher generation and four complete 31-case comparisons. Baseten served DeepSeek V4 Flash evaluation. The selected adapter was trained locally."
   url: "https://huggingface.co/spaces/kdcyberdude/dejaweb"
-  video: "https://huggingface.co/spaces/kdcyberdude/dejaweb/resolve/main/DejaWeb.mp4"
+  video: "https://huggingface.co/spaces/kdcyberdude/dejaweb/resolve/main/BrowserRecall-Live-Film.mp4"
 
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
