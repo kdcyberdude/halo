@@ -85,6 +85,7 @@ Hugging Face CLI and the submitted checkpoint-56 adapter downloaded to
 
     hf download thinkingmachines/Inkling-2-Mini --revision ed40e7da625f594fc9c4990f5f66be24873c22d7 --local-dir ./Inkling-2-Mini
     hf download kdcyberdude/dejaweb-inkling-2-mini-grpo-ep2 --local-dir ./adapter
+    echo 'ebf6f8c3e2f2ed9a2553db96d1ba68c1f9071624a738b0836f75243da891634e  ./adapter/adapter_model.safetensors' | sha256sum -c -
     OPENBLAS_NUM_THREADS=2 python recall_agent/recall_agent/train/fold.py ./Inkling-2-Mini ./adapter ./folded-step56
 
 Choose a fresh output directory on the same filesystem. The CPU fold uses
