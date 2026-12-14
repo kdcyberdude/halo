@@ -5,7 +5,9 @@
 
 ## Public artifacts
 
-- **Writeup & demo film:** https://huggingface.co/spaces/kdcyberdude/dejaweb
+- **Writeup & interactive study:** https://huggingface.co/spaces/kdcyberdude/dejaweb
+- **Live product film (01:54):** https://huggingface.co/spaces/kdcyberdude/dejaweb/resolve/main/BrowserRecall-Live-Film.mp4
+- **Case-study film (02:52):** https://huggingface.co/spaces/kdcyberdude/dejaweb/resolve/main/DejaWeb.mp4
 - **Adapter checkpoint:** https://huggingface.co/kdcyberdude/dejaweb-inkling-2-mini-grpo-ep2
 - **Full training dataset:** https://huggingface.co/datasets/kdcyberdude/dejaweb-recallbench-grpo-v2
 - **Evaluation suite & traces:** https://huggingface.co/datasets/kdcyberdude/dejaweb-recallbench-eval
